@@ -1,8 +1,18 @@
 import { publicEnv } from "@/lib/env";
 
-export function siteOrigin(requestUrl: string | URL | null, headers?: Headers): string {
+/**
+ * Public origin used to build absolute links (e.g. the magic-link redirect).
+ * In production NEXT_PUBLIC_SITE_URL is required: the Host header is attacker-controlled,
+ * so it is only trusted in development. Returns null when no safe origin is known.
+ */
+export function siteOrigin(
+  requestUrl: string | URL | null,
+  headers?: Headers,
+  nodeEnv: string | undefined = process.env.NODE_ENV,
+): string | null {
   const configured = publicEnv.siteUrl();
   if (configured) return configured.replace(/\/+$/, "");
+  if (nodeEnv === "production") return null;
   if (requestUrl) return new URL(requestUrl).origin;
   const host = headers?.get("x-forwarded-host") ?? headers?.get("host") ?? "localhost:3000";
   const proto = headers?.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");

@@ -323,3 +323,4 @@ button:disabled, [aria-disabled="true"] { cursor: not-allowed; }
 .legal ul { margin: var(--s-2) 0 0; padding-left: 1.25rem; display: grid; gap: var(--s-2); }
 .legal__updated { color: var(--ink-2); font-size: var(--fs-small); margin: var(--s-2) 0 var(--s-4); }
 .legal__more { margin-top: var(--s-6); }
+.turnstile { min-height: 65px; }
