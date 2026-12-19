@@ -137,8 +137,7 @@ export function assertSiteUrl(targetName) {
 }
 
 // Staging and production run on Cloudflare, where cf-connecting-ip is set by
-// Cloudflare and cannot be spoofed. The wrangler var must say exactly that, and
-// the shell/CI env must not carry a different value (e.g. x-forwarded-for).
+// Cloudflare and cannot be spoofed. The wrangler var must say exactly that.
 export const TRUSTED_PROXY_IP_HEADER = "cf-connecting-ip";
 
 export function assertTrustedProxyHeader(targetName, configPath = "wrangler.jsonc") {
@@ -161,13 +160,18 @@ export function assertTrustedProxyHeader(targetName, configPath = "wrangler.json
         `(got ${value === undefined ? "nothing" : JSON.stringify(value)}).`,
     );
   }
-  const fromEnv = process.env.TRUSTED_PROXY_IP_HEADER;
-  if (fromEnv !== undefined && fromEnv.trim() !== "" && fromEnv.trim().toLowerCase() !== TRUSTED_PROXY_IP_HEADER) {
-    fail(
-      `TRUSTED_PROXY_IP_HEADER is set to ${JSON.stringify(fromEnv)} in the environment; ` +
-        `${targetName} must use "${TRUSTED_PROXY_IP_HEADER}". Remove it from .env.${targetName === "production" ? "prod" : "staging"} / CI.`,
+  // .env.prod/.env.staging may carry a different value for the self-hosted
+  // Docker container (e.g. x-real-ip behind nginx, see docker-start-guard.mjs).
+  // The Worker always gets the wrangler var above, so drop the env value here
+  // so it can never reach the Worker build.
+  const fromEnv = (process.env.TRUSTED_PROXY_IP_HEADER ?? "").trim().toLowerCase();
+  if (fromEnv && fromEnv !== TRUSTED_PROXY_IP_HEADER) {
+    console.log(
+      `[guard] TRUSTED_PROXY_IP_HEADER=${JSON.stringify(fromEnv)} in the env is for Docker only; ` +
+        `the ${targetName} Worker uses "${TRUSTED_PROXY_IP_HEADER}" from ${configPath}.`,
     );
   }
+  delete process.env.TRUSTED_PROXY_IP_HEADER;
 }
 
 export function requireProdConfirmation(targetName, flag) {

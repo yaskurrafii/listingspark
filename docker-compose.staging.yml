@@ -29,6 +29,10 @@ services:
         required: true
     environment:
       APP_ENV: staging
+    # Same startup guard as prod (scripts/docker-start-guard.mjs): needs
+    # TRUSTED_PROXY_IP_HEADER or Turnstile in .env.staging. For a local smoke
+    # test without a proxy, use Cloudflare's Turnstile test keys (.env.example).
+    command: ["node", "start-guard.mjs"]
     read_only: true
     tmpfs:
       - /tmp:uid=1000,gid=1000,mode=1777

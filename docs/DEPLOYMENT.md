@@ -73,17 +73,23 @@ widget per environment (Cloudflare dashboard → Turnstile → Add site, hostnam
 env's site URL). The login email limit (migration `20261219040000_login_rate_limit`)
 works without Turnstile; it hashes email/IP with `SUPABASE_SECRET_KEY`.
 
-`TRUSTED_PROXY_IP_HEADER` (server only) is **set to `cf-connecting-ip` on staging and
-production** as a backup for the app's own Cloudflare detection. It is a plain var
-in `wrangler.jsonc` (`env.staging.vars` / `env.production.vars`), not a secret and
-not in `.env.staging`/`.env.prod`: Cloudflare sets that header itself and clients
-cannot spoof it. `scripts/deploy.mjs` (`assertTrustedProxyHeader`) refuses to
-deploy if the wrangler var is missing or anything other than `cf-connecting-ip`, or
-if the shell/CI env sets it to another value. Off Cloudflare, set it only behind a
-trusted proxy that overwrites the header (nginx: `x-real-ip` with
-`proxy_set_header X-Real-IP $remote_addr;`), and never to `x-forwarded-for` on a
-directly exposed app (clients can spoof it). Unset off Cloudflare (e.g. dev, where
-`.env.dev` keeps it empty), all requests share one 60/hour IP bucket.
+`TRUSTED_PROXY_IP_HEADER` (server only) is **set to `cf-connecting-ip` on the staging and production
+Workers** as a backup for the app's own Cloudflare detection. It is a plain var
+in `wrangler.jsonc` (`env.staging.vars` / `env.production.vars`), not a secret:
+Cloudflare sets that header itself and clients cannot spoof it.
+`scripts/deploy.mjs` (`assertTrustedProxyHeader`) refuses to deploy if the wrangler
+var is missing or anything other than `cf-connecting-ip`; a value in
+`.env.staging`/`.env.prod` is only for Docker (below) and is dropped before the
+Worker build. **Docker prod/staging (self-host) require it** unless Turnstile is on:
+see section 5. Never `x-forwarded-for` on a directly exposed app (clients can spoof
+it). Dev keeps it empty in `.env.dev`; all requests then share one 60/hour IP bucket.
+
+`LOGIN_GLOBAL_LIMIT_PER_HOUR` (server only, optional): cap on login emails per hour
+across all addresses. Positive integer; unset/empty = 500. The app logs a warning at
+80%; when the cap is reached only existing accounts get an email. On Workers set it,
+if needed, as a plain var per env in `wrangler.jsonc` (`env.<target>.vars`, not a
+secret, e.g. `"LOGIN_GLOBAL_LIMIT_PER_HOUR": "1000"`); for Docker put it in
+`.env.<target>`. Not set in the repo, so the default 500 applies.
 Staging must never list the prod URL and vice versa.
 
 ## 2. Local development
@@ -166,8 +172,8 @@ Not a secret, already in the repo: `wrangler.jsonc` sets
 Deploy checklist (staging, then production):
 - [ ] Worker secrets above set for the target env.
 - [ ] `wrangler.jsonc` `env.<target>.vars.TRUSTED_PROXY_IP_HEADER` is `cf-connecting-ip`
-      (the deploy guard refuses anything else), and `.env.<target>` / CI does not set it
-      to another value.
+      (the deploy guard refuses anything else).
+- [ ] Optional: `LOGIN_GLOBAL_LIMIT_PER_HOUR` in `env.<target>.vars` if 500/hour is not right.
 - [ ] `NEXT_PUBLIC_SITE_URL` is the target's https origin; Supabase Auth URLs and the
       Paddle notification destination point at it.
 - [ ] Migrations dry run reviewed, then applied (`db:push:<target>`).
@@ -194,3 +200,15 @@ the target environment's values (from `.env.<target>` locally or CI secrets).
   env file and host port, so environments never share state.
 - Staging/prod overrides are for local smoke tests of a production build only;
   prod requires `APP_VERSION` (pinned tag, never `latest`).
+- Prod and staging containers start through `start-guard.mjs`
+  (`scripts/docker-start-guard.mjs`) and **refuse to start** when
+  `TRUSTED_PROXY_IP_HEADER` is empty and Turnstile is off (needs both
+  `TURNSTILE_SECRET_KEY` and `NEXT_PUBLIC_TURNSTILE_SITE_KEY`). Without either, the
+  app rejects every login email off Cloudflare. Allowed values: the header the
+  fronting reverse proxy **overwrites** on every request, e.g. `x-real-ip` with nginx
+  `proxy_set_header X-Real-IP $remote_addr;`, or `cf-connecting-ip` when Cloudflare
+  proxies the host. Never `x-forwarded-for` when the container is reachable directly
+  (the guard warns on it). For a local staging smoke test without a proxy, use
+  Cloudflare's Turnstile test keys (see `.env.example`). Dev is unchanged.
+- Self-host checklist: `.env.prod` has `TRUSTED_PROXY_IP_HEADER` (or Turnstile keys),
+  optional `LOGIN_GLOBAL_LIMIT_PER_HOUR`, and the proxy really overwrites that header.

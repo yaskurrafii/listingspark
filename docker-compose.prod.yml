@@ -28,6 +28,12 @@ services:
         required: true
     environment:
       APP_ENV: production
+    # Refuses to start unless .env.prod sets TRUSTED_PROXY_IP_HEADER (the header
+    # the fronting reverse proxy overwrites: x-real-ip with nginx
+    # `proxy_set_header X-Real-IP $remote_addr;`, or cf-connecting-ip behind
+    # Cloudflare; never x-forwarded-for when directly exposed) or Turnstile is on
+    # (TURNSTILE_SECRET_KEY + NEXT_PUBLIC_TURNSTILE_SITE_KEY).
+    command: ["node", "start-guard.mjs"]
     read_only: true
     tmpfs:
       - /tmp:uid=1000,gid=1000,mode=1777
