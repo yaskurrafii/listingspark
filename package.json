@@ -11,7 +11,21 @@
     "test:watch": "vitest",
     "cf:build": "opennextjs-cloudflare build",
     "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
-    "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy"
+    "deploy": "node -e \"console.error('Use npm run deploy:staging or deploy:production (see docs/DEPLOYMENT.md)');process.exit(1)\"",
+    "deploy:staging": "node scripts/deploy.mjs staging",
+    "deploy:staging:dry": "node scripts/deploy.mjs staging --dry-run",
+    "deploy:production": "node scripts/deploy.mjs production",
+    "env:dev": "node scripts/env-dev.mjs",
+    "db:start": "npx --yes supabase@3.7.0 start",
+    "db:stop": "npx --yes supabase@3.7.0 stop",
+    "db:status": "npx --yes supabase@3.7.0 status",
+    "db:migration:new": "npx --yes supabase@3.7.0 migration new",
+    "db:migrate:local": "npx --yes supabase@3.7.0 migration up --local",
+    "db:push:staging": "node scripts/db-push.mjs staging",
+    "db:push:production": "node scripts/db-push.mjs production",
+    "docker:dev": "docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build",
+    "docker:staging": "docker compose --env-file .env.staging -f docker-compose.yml -f docker-compose.staging.yml up --build",
+    "docker:prod": "docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml up --build"
   },
   "dependencies": {
     "@google/genai": "^3.12.0",

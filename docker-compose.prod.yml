@@ -1,0 +1,49 @@
+# PROD override: production build pointed at the PRODUCTION Supabase project.
+# Local smoke test of a release candidate only — the real production app is the
+# Cloudflare Worker `listingspark`. Treat .env.prod as highly sensitive and
+# prefer testing against staging.
+#
+#   APP_VERSION=0.1.0 docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml up --build
+#
+# The image tag is ALWAYS a pinned version (no :latest).
+
+name: listingspark-prod
+
+services:
+  app:
+    build:
+      target: runner
+      args:
+        APP_ENV: production
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:?set NEXT_PUBLIC_SITE_URL in .env.prod}
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:?set NEXT_PUBLIC_SUPABASE_URL in .env.prod}
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:?set NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY in .env.prod}
+        NEXT_PUBLIC_PADDLE_ENV: ${NEXT_PUBLIC_PADDLE_ENV:?set NEXT_PUBLIC_PADDLE_ENV in .env.prod}
+        NEXT_PUBLIC_PADDLE_CLIENT_TOKEN: ${NEXT_PUBLIC_PADDLE_CLIENT_TOKEN:-}
+        NEXT_PUBLIC_PADDLE_PRICE_ID_PRO: ${NEXT_PUBLIC_PADDLE_PRICE_ID_PRO:-}
+        NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${NEXT_PUBLIC_TURNSTILE_SITE_KEY:-}
+    image: listingspark:${APP_VERSION:?set APP_VERSION to a pinned release version, e.g. 0.1.0}
+    env_file:
+      - path: .env.prod
+        required: true
+    environment:
+      APP_ENV: production
+    # Refuses to start unless .env.prod sets TRUSTED_PROXY_IP_HEADER (the header
+    # the fronting reverse proxy overwrites: x-real-ip with nginx
+    # `proxy_set_header X-Real-IP $remote_addr;`, or cf-connecting-ip behind
+    # Cloudflare; never x-forwarded-for when directly exposed) or Turnstile is on
+    # (TURNSTILE_SECRET_KEY + NEXT_PUBLIC_TURNSTILE_SITE_KEY).
+    command: ["node", "start-guard.mjs"]
+    read_only: true
+    tmpfs:
+      - /tmp:uid=1000,gid=1000,mode=1777
+      - /app/.next/cache:uid=1000,gid=1000,mode=0755
+    ports:
+      - "127.0.0.1:${PROD_APP_PORT:-3003}:3000"
+    restart: unless-stopped
+    networks:
+      - prod
+
+networks:
+  prod:
+    name: listingspark-prod-net

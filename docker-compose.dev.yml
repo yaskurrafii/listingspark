@@ -1,0 +1,58 @@
+# DEV override: hot-reload `next dev` against LOCAL Supabase only.
+#
+# Prereqs:
+#   1. npx supabase start          (local Postgres/Auth/Storage on the host, ports 54321-54324)
+#   2. npm run env:dev             (writes .env.dev from `supabase status`; local keys only)
+#   3. npm run docker:dev
+#
+# Dev never talks to a cloud database: .env.dev must only contain local
+# Supabase values (127.0.0.1 / host.docker.internal).
+
+name: listingspark-dev
+
+services:
+  app:
+    build:
+      target: dev
+    image: listingspark-dev:0.1.0
+    env_file:
+      - path: .env.dev
+        required: true
+    environment:
+      APP_ENV: development
+      NODE_ENV: development
+      # Magic-link redirects must come back to the Docker port, not 3000.
+      NEXT_PUBLIC_SITE_URL: http://localhost:${DEV_APP_PORT:-3001}
+      WATCHPACK_POLLING: "true"
+    # The app uses NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321 for browser AND
+    # server. Inside the container 127.0.0.1 is the container itself, so a tiny
+    # forwarder (scripts/dev-supabase-forward.mjs) relays 127.0.0.1:54321 to the
+    # host's local Supabase before next dev starts.
+    #
+    # next dev listens on the SAME port inside the container as on the host and
+    # without --hostname: Next builds request.url from the bind address, so
+    # "--hostname 0.0.0.0 --port 3000" made /auth/callback redirect the browser
+    # to http://0.0.0.0:3000 (ERR_ADDRESS_INVALID). With no hostname Next binds
+    # all interfaces and reports http://localhost:<port>.
+    command:
+      - sh
+      - -c
+      - node scripts/dev-supabase-forward.mjs & exec npx next dev --port ${DEV_APP_PORT:-3001}
+    ports:
+      - "127.0.0.1:${DEV_APP_PORT:-3001}:${DEV_APP_PORT:-3001}"
+    volumes:
+      - .:/app
+      - dev_node_modules:/app/node_modules
+      - dev_next_cache:/app/.next
+    networks:
+      - dev
+
+networks:
+  dev:
+    name: listingspark-dev-net
+
+volumes:
+  dev_node_modules:
+    name: listingspark-dev-node-modules
+  dev_next_cache:
+    name: listingspark-dev-next-cache
