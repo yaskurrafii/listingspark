@@ -28,12 +28,18 @@ services:
     # server. Inside the container 127.0.0.1 is the container itself, so a tiny
     # forwarder (scripts/dev-supabase-forward.mjs) relays 127.0.0.1:54321 to the
     # host's local Supabase before next dev starts.
+    #
+    # next dev listens on the SAME port inside the container as on the host and
+    # without --hostname: Next builds request.url from the bind address, so
+    # "--hostname 0.0.0.0 --port 3000" made /auth/callback redirect the browser
+    # to http://0.0.0.0:3000 (ERR_ADDRESS_INVALID). With no hostname Next binds
+    # all interfaces and reports http://localhost:<port>.
     command:
       - sh
       - -c
-      - node scripts/dev-supabase-forward.mjs & exec npx next dev --hostname 0.0.0.0 --port 3000
+      - node scripts/dev-supabase-forward.mjs & exec npx next dev --port ${DEV_APP_PORT:-3001}
     ports:
-      - "127.0.0.1:${DEV_APP_PORT:-3001}:3000"
+      - "127.0.0.1:${DEV_APP_PORT:-3001}:${DEV_APP_PORT:-3001}"
     volumes:
       - .:/app
       - dev_node_modules:/app/node_modules

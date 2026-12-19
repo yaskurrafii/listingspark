@@ -40,7 +40,11 @@ throwaway projects on the same org.
 
 In each Supabase project set **Authentication → URL Configuration**:
 - Site URL = that environment's workers.dev URL
-- Redirect URLs = `<site url>/**`
+- Redirect URLs = `<site url>/**` (magic links land on `<site url>/auth/callback`)
+
+Lemon Squeezy (test mode) webhook per environment: `<site url>/api/webhooks/lemonsqueezy`,
+signing secret = that env's `LEMONSQUEEZY_WEBHOOK_SECRET`, subscription events
+(created / updated / cancelled / expired etc., see HANDOFF.md).
 Staging must never list the prod URL and vice versa.
 
 ## 2. Local development
@@ -65,6 +69,14 @@ In Docker mode the app keeps `NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321`
 (same URL for browser and server). Because 127.0.0.1 inside the container is the
 container itself, `scripts/dev-supabase-forward.mjs` runs next to `next dev` and
 relays 127.0.0.1:54321 to the host's Supabase via `host.docker.internal`.
+
+`next dev` in the container listens on the same port as the host (`DEV_APP_PORT`,
+default 3001) and without `--hostname`: Next builds `request.url` from the bind
+address, and `--hostname 0.0.0.0` made `/auth/callback` redirect to
+`http://0.0.0.0:3000` (broken login).
+
+Magic-link login locally: enter any email at `/login`, open Mailpit
+(http://127.0.0.1:54324), click the link. Studio: http://127.0.0.1:54323.
 
 Stop: `docker compose -f docker-compose.yml -f docker-compose.dev.yml down`
 (no `-v`; volumes are kept) and `npm run db:stop` (keeps local DB data).

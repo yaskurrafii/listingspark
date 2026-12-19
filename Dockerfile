@@ -46,7 +46,8 @@ COPY --from=deps --chown=node:node /app/node_modules ./node_modules
 COPY --chown=node:node . .
 RUN mkdir -p .next
 EXPOSE 3000
-CMD ["npx", "next", "dev", "--hostname", "0.0.0.0", "--port", "3000"]
+# No --hostname: Next derives request.url from it (0.0.0.0 breaks auth redirects).
+CMD ["npx", "next", "dev", "--port", "3000"]
 
 # ---------------------------------------------------------------------------
 # builder: production build. Only PUBLIC values may be passed as build args —

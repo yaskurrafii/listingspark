@@ -78,3 +78,43 @@ Teknis:
 - Cek build Cloudflare tanpa wrangler: `npx opennextjs-cloudflare build --skipWranglerConfigCheck`.
 
 Next: QA
+
+## [MERCY] 2026-12-19
+**Selesai**
+- Dockerfile multi-stage (`deps` → `dev` / `builder` → `runner`), base `node:24.24.0-trixie-slim` (workerd butuh glibc + CA cert, alpine gagal). Runner: standalone Next, user `node` (uid 1000), read-only, cap_drop ALL, no-new-privileges, healthcheck. Image 388 MB (app 39.6 MB).
+- Compose: `docker-compose.yml` + override `dev` / `staging` / `prod`. Project, network, volume, env file, port terpisah per env. Prod wajib `APP_VERSION` (tanpa `:latest`).
+- `.env.example` (komentar, tanpa nilai); `.env.dev` lokal dibuat dari `supabase status` (gitignored, tidak di-commit).
+- 3 DB: dev = Supabase lokal (CLI), staging dan prod = 2 project Supabase free terpisah. Dokumen: `docs/DEPLOYMENT.md`.
+- `wrangler.jsonc`: top-level `listingspark-local` (deploy polos tidak bisa kena prod), `env.staging` = `listingspark-staging`, `env.production` = `listingspark`. Secret hanya lewat `wrangler secret put`.
+- Migrasi di `supabase/migrations`, urutan dev → staging → prod (`npm run db:migrate:local` → `db:push:staging` → `db:push:production`, default `--dry-run`, prod butuh `CONFIRM_PRODUCTION_MIGRATION=yes`).
+- Skrip deploy `scripts/deploy.mjs` (+ guard `_env-guard.mjs`): menolak URL Supabase lokal, ref yang tidak cocok, staging yang pakai ref prod, file `.env`/`.env.local` yang bisa bocor ke build. `npm run deploy` polos dimatikan. Tidak ada GitHub Actions (untuk Kathline).
+- Verifikasi lokal (lulus): `compose config` 3 env; build image runner + dev; cek non-root; GET semua halaman 200; Supabase lokal + 2 migrasi; tes kuota paralel di Postgres (Free 25 request → 3 lolos; Pro cap 10 → pas 10); login magic link lewat app Docker di 3001 (Mailpit → `/auth/callback` → masuk, "3 of 3 free listings left"); refund saat AI gagal (used tetap 0); batas harian lewat app (used=3 → "Daily limit reached (3/3)"); `opennextjs-cloudflare build --env staging` + `wrangler deploy --dry-run` dengan nilai palsu (exit 0, binding `WORKER_SELF_REFERENCE`, `ASSETS`, `APP_ENV=staging`). Tidak ada deploy sungguhan.
+- Perbaikan: `next dev` di container dulu `--hostname 0.0.0.0` → callback redirect ke `http://0.0.0.0:3000` (login rusak). Sekarang listen di port yang sama dengan host (3001) tanpa `--hostname`.
+
+**Belum**
+- Generate sungguhan: kunci Gemini dari owner terbaca di container, tapi Google menjawab HTTP 402 "prepayment credits are depleted" (untuk `gemini-3.8-flash` dan `gemini-2.5-flash`). Project AI Studio kunci itu ada di billing prabayar yang saldonya habis, bukan free tier.
+- Staging/prod Supabase + Cloudflare belum dibuat (tidak ada akun di sisi saya). CI belum ada (Kathline).
+
+**Butuh keputusan (owner/PM)**
+- Kunci Gemini: buat kunci dari project AI Studio yang masih free tier (tanpa billing prabayar), atau isi saldo. Tanpa itu semua generate gagal.
+
+**Permintaan ke CODER (Jannice), bukan diubah oleh DevOps**
+- `mapGeminiError`: HTTP 402 (kredit habis) sekarang jatuh ke `ai_busy` ("AI is busy, try again") karena pesannya mengandung "rate limits". Sebaiknya 402 → `ai_quota`/`ai_not_configured` supaya pesan ke user jujur.
+- Mode AI mock untuk dev (mis. `AI_PROVIDER=mock` pakai `tests/fakes/ai.ts`) supaya alur generate bisa dites tanpa kunci.
+- `src/middleware.ts` → `proxy.ts` (peringatan deprecation Next 16); `favicon.ico` 404.
+- Catatan "buat `.env`" di bagian CODER: untuk dev pakai `.env.development.local` (salin dari `.env.dev`). File `.env`/`.env.local` diblok oleh skrip deploy karena bisa ikut ter-build ke staging/prod.
+
+**Teknis**
+- Env: dev (lokal), staging, production. Tidak ada yang menyentuh staging/prod.
+- Service + port: app Docker dev http://localhost:3001 (container `listingspark-dev-app-1`), native `npm run dev` 3000 (punya Jannice), Supabase API http://127.0.0.1:54321, DB 54322, Studio http://127.0.0.1:54323, Mailpit http://127.0.0.1:54324. Satu instance Supabase dipakai bersama. Staging compose 3002, prod compose 3003.
+- Jalankan: `npm run db:start` → `npm run env:dev` → `npm run db:migrate:local` → `npm run docker:dev`. Login: isi email di `/login`, buka Mailpit, klik link.
+- Stop: `docker compose -f docker-compose.yml -f docker-compose.dev.yml down` (tanpa `-v`) dan `npx supabase@3.7.0 stop`.
+- npm 11 memblok install script (workerd, protobufjs) secara default; binary workerd tetap terpasang lewat optional dependency. Kalau CI gagal di workerd, izinkan script itu.
+
+Next: KATHLINE — CI staging (tanpa deploy prod otomatis):
+1. `npm ci` → `npm run lint` → `npm test`.
+2. `npm run db:push:staging` (dry-run), lalu dengan `-- --apply` setelah review.
+3. `npm run deploy:staging` (= `node scripts/deploy.mjs staging`).
+- GitHub environment `staging` — secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`; variables (tidak rahasia): `SUPABASE_PROJECT_REF`, `SUPABASE_PROD_PROJECT_REF`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_APP_ENV=staging`.
+- Cloudflare Worker `listingspark-staging` (`wrangler secret put <NAME> --env staging`): `SUPABASE_SECRET_KEY`, `GEMINI_API_KEY`, `LEMONSQUEEZY_CHECKOUT_URL`, `LEMONSQUEEZY_WEBHOOK_SECRET`; opsional `GEMINI_MODEL`, `PRO_DAILY_CAP`.
+- Supabase staging: Auth Site URL = URL workers.dev staging, Redirect URLs `<site>/**`. Lemon Squeezy test webhook → `<site>/api/webhooks/lemonsqueezy`.
