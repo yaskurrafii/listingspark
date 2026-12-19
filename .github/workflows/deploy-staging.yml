@@ -1,0 +1,97 @@
+name: Deploy staging
+
+# Push to `staging` (or run manually): CI checks, then Supabase migrations on the
+# staging project, then OpenNext build + deploy of the `listingspark-staging` Worker.
+# Uses scripts/db-push.mjs and scripts/deploy.mjs (see docs/DEPLOYMENT.md).
+# Runtime secrets (Gemini, Supabase secret key, Lemon Squeezy) live in Cloudflare
+# via `wrangler secret put --env staging`, not in GitHub.
+on:
+  push:
+    branches: [staging]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    name: migrate + deploy
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: staging
+    # Non-secret variables for every step. Secrets go only to the steps that use
+    # them. Never add production-only names here (the list in assertNoProdAccess,
+    # scripts/_env-guard.mjs): the staging scripts refuse to run if one exists.
+    env:
+      SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+      NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+      NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+      NEXT_PUBLIC_APP_ENV: ${{ vars.NEXT_PUBLIC_APP_ENV }}
+      NEXT_TELEMETRY_DISABLED: "1"
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      # Runs before anything touches Supabase or Cloudflare: if any name is
+      # unset, nothing is migrated or deployed. Prints names only, never values.
+      - name: Check required secrets and variables
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          missing=()
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID SUPABASE_DB_URL; do
+            [ -n "${!name}" ] || missing+=("secret $name")
+          done
+          for name in SUPABASE_PROJECT_REF NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY NEXT_PUBLIC_SITE_URL NEXT_PUBLIC_APP_ENV; do
+            [ -n "${!name}" ] || missing+=("variable $name")
+          done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error title=Staging deploy not configured::Missing in GitHub environment 'staging': $(IFS=,; echo "${missing[*]}")"
+            {
+              echo "### Staging deploy skipped: configuration missing"
+              echo "Set these in Settings > Environments > staging, then re-run:"
+              printf -- '- %s\n' "${missing[@]}"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          if [ "$NEXT_PUBLIC_APP_ENV" != "staging" ]; then
+            echo "::error title=Wrong environment::variable NEXT_PUBLIC_APP_ENV must be 'staging'"
+            exit 1
+          fi
+          echo "All required staging secrets and variables are set."
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Migrations (dry run, lists pending)
+        run: npm run db:push:staging
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+
+      - name: Migrations (apply to staging)
+        run: npm run db:push:staging -- --apply
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+
+      - name: Build + deploy Worker listingspark-staging
+        run: npm run deploy:staging
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

@@ -141,3 +141,21 @@ Next: KATHLINE — CI staging (tanpa deploy prod otomatis):
 - Catatan isolasi: token Cloudflare berlaku untuk seluruh akun (tidak bisa dibatasi per Worker). Skrip deploy mengunci nama Worker per target; untuk isolasi penuh pakai akun Cloudflare gratis terpisah untuk staging (keputusan PM/owner).
 - Cloudflare Worker `listingspark-staging` (`wrangler secret put <NAME> --env staging`): `SUPABASE_SECRET_KEY`, `GEMINI_API_KEY`, `LEMONSQUEEZY_CHECKOUT_URL`, `LEMONSQUEEZY_WEBHOOK_SECRET`; opsional `GEMINI_MODEL`, `PRO_DAILY_CAP`.
 - Supabase staging: Auth Site URL = URL workers.dev staging, Redirect URLs `<site>/**`. Lemon Squeezy test webhook → `<site>/api/webhooks/lemonsqueezy`.
+
+## [KATHLINE] 2026-12-19
+Selesai:
+- `.github/workflows/ci.yml`: jalan di PR ke `dev`/`staging`/`main` dan push ke `dev`. Node 22, `npm ci` (cache npm) → `npm run lint` → `npm test` → `npm run build`. Tanpa secret, `permissions: contents: read`, run PR lama dibatalkan kalau ada push baru. Bisa dipanggil ulang lewat `workflow_call`.
+- `.github/workflows/deploy-staging.yml`: jalan saat push ke `staging` + manual (`workflow_dispatch`). Urutan: CI (`ci.yml`) → job `deploy` di environment `staging`: cek secret/variable → `npm ci` → `npm run db:push:staging` (dry run) → `npm run db:push:staging -- --apply` → `npm run deploy:staging`. Concurrency `deploy-staging`, tidak membatalkan deploy yang sedang jalan.
+- Kalau ada secret/variable yang kosong, job gagal di langkah pertama dengan daftar nama yang kurang (tanpa nilai), sebelum menyentuh Supabase atau Cloudflare. Juga gagal kalau `NEXT_PUBLIC_APP_ENV` bukan `staging`.
+- Secret hanya diberikan ke langkah yang memakainya (`SUPABASE_DB_URL` ke migrasi, token Cloudflare ke deploy). Nama khusus prod (lihat `assertNoProdAccess` di `scripts/_env-guard.mjs`) tidak dipakai sama sekali.
+- Validasi: actionlint 1.7.12 lulus untuk kedua file; `npm ci && npm run lint && npm test && npm run build` lulus lokal (44 tes); skrip cek secret dites lokal (kosong → exit 1 dengan daftar nama, lengkap → exit 0).
+
+Belum:
+- Deploy staging belum pernah jalan sungguhan: akun Cloudflare/Supabase belum ada, nilai secret belum diisi.
+- Tidak ada workflow deploy production (butuh persetujuan owner).
+
+Butuh keputusan (PM/owner):
+- Pasang required reviewer di environment `staging` kalau migrasi `--apply` harus direview manusia dulu (sekarang dry run lalu apply langsung di job yang sama).
+
+Teknis: repo yaskurrafii/listingspark, branch `ci/github-actions` → PR ke `dev` (bergantung pada PR #1, merge #1 dulu). Environment `staging` di GitHub — secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SUPABASE_DB_URL`; variables: `SUPABASE_PROJECT_REF`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_APP_ENV=staging`. Runtime secret (Gemini, `SUPABASE_SECRET_KEY`, Lemon Squeezy) tetap di Cloudflare lewat `wrangler secret put --env staging`, bukan di GitHub.
+Next: MERCY (isi nilai secret/variable environment `staging` setelah akun dibuat, lalu jalankan "Deploy staging" manual) / PM (keputusan required reviewer staging).
