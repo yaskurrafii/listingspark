@@ -1,3 +1,53 @@
+## [CODER] 2026-12-19 security fixes v2
+
+Selesai (cek ulang audit v2 dari Lambang, `security/REPORT-v2.md` di commit 338cb68, yang mengecek 0e907bb):
+
+| # | Temuan v2 | Status | Apa yang berubah untuk user / sistem |
+|---|---|---|---|
+| #1 | Kunci Paddle `pdl_sdbx_…` di `.env.local` | Butuh owner | Belum berubah. Semua `dev`/`build` tetap saya jalankan dengan `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN` dikosongkan. |
+| B1 | Open redirect lewat `/..//evil.example` | Fixed | `safeNext` sekarang mengecek hasil akhir setelah alamat dirapikan oleh `new URL()`, bukan hanya teks awal. Teks asli dan sampai 3 versi hasil decode semuanya harus tetap di situs ini, dan path hasilnya tidak boleh diawali `//` atau `/\`. Hasil yang dikembalikan disusun ulang dari URL hasil parse. `/..//evil`, `/%2e%2e//evil`, `/foo/..//evil`, versi ter-encode 2-3 kali, `%5C`, `%09`, `%00` → user dibawa ke `/`. `/a/../pricing` tetap jadi `/pricing`. |
+| B2 | Login CSRF lewat `/auth/callback?token_hash=…` | Fixed | Membuka link `token_hash` tidak lagi langsung login. User dibawa ke halaman baru `/auth/confirm` ("Continue signing in?" dengan tombol "Yes, sign me in"). Tombol itu mengirim POST ke `/auth/callback`, dan OTP baru diverifikasi kalau `Sec-Fetch-Site: same-origin` (atau, kalau header itu tidak ada, `Origin` sama persis dengan origin kita). POST dari situs lain atau tanpa kedua header → 403. Alur `?code=` (PKCE, link bawaan Supabase) tidak berubah. |
+| B3 | Batas email diakali dengan `+` | Fixed | Untuk kunci batas saja, alamat dirapikan: huruf kecil, spasi dibuang, bagian `+…` dibuang, titik di akhir domain dibuang, dan untuk Gmail/Googlemail titik di nama dibuang. Email tetap dikirim ke alamat persis seperti yang diketik. |
+| B4 | Batas IP diakali dengan header IP palsu | Fixed | Di Cloudflare Workers hanya `cf-connecting-ip` yang dibaca. Di tempat lain (Docker, lokal) tidak ada header yang dipercaya, kecuali env baru `TRUSTED_PROXY_IP_HEADER` diisi nama header dari proxy terpercaya (untuk `x-forwarded-for` dipakai entri paling kanan). Kalau IP tidak diketahui, semua permintaan masuk satu "ember" bersama: maksimal 60 email per jam untuk semua orang. |
+| B5 | User yang belum bayar bisa "dikunci" ke customer orang lain | Belum | Butuh panggilan API Paddle untuk membaca email customer; perubahan lebih besar dan tidak diminta di tugas ini. Penyerang harus membayar sungguhan dan perlu UUID korban. |
+| B6 | Fail open dan Turnstile mati kalau kunci kosong | Tetap (disengaja) | Tidak diubah. Migration harus jalan di semua lingkungan sebelum rilis. |
+| B7 | CSP tanpa `script-src` | Dilewati | Next memakai script inline (data RSC), jadi `script-src` yang berguna butuh nonce per permintaan di middleware. Itu membuat semua halaman dinamis dan harus dicoba dengan overlay Paddle sungguhan. Overlay tidak bisa saya coba karena token Paddle harus tetap kosong sampai owner menggantinya. Lebih aman dikerjakan setelah #1 beres. |
+
+- Sudah dicek di http://localhost:3000 (token Paddle dikosongkan):
+  - `GET /auth/callback?token_hash=…&next=/..//evil.example/phish` → 303 ke `/auth/confirm?…&next=%2F`, tanpa cookie.
+  - Halaman konfirmasi tampil. Di browser (Playwright), tombol "Yes, sign me in" lolos cek same-origin. Dengan token palsu hasilnya `/login?error=link`, sesuai harapan.
+  - POST dari `Origin: https://evil.example` / `Sec-Fetch-Site: cross-site` → 403. POST tanpa header → 403.
+  - `?code=…&next=/..//evil.example` tidak pernah mengarah ke luar situs.
+  - /, /pricing, /login, /privacy = 200.
+
+Belum:
+- Login sungguhan lewat link `token_hash` tidak saya coba, karena `.env.local` menunjuk ke Supabase online. Link bawaan Supabase (`{{ .ConfirmationURL }}`) memakai alur `?code=`, yang tidak berubah.
+- Halaman konfirmasi tidak menampilkan email ("lanjut sebagai a***@…"). Email pemilik token baru bisa diketahui setelah token dipakai, dan email yang ditaruh di link bisa dipalsukan penyerang. Teksnya: "Only continue if you asked for this sign-in link yourself, on this device."
+- B5 dan B7, lihat tabel.
+
+Butuh keputusan / owner:
+- #1 dan #12 masih sama: ganti kunci Paddle dan Gemini.
+- B5: mau dicocokkan email customer Paddle dengan email user? Itu butuh panggilan API Paddle di webhook.
+
+Permintaan ke DEVOPS (Mercy):
+- Template email Supabase: kalau template magic link diubah ke bentuk `{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=magiclink`, itu sekarang aman (lewat halaman konfirmasi). Kalau tetap memakai `{{ .ConfirmationURL }}` bawaan, tidak ada yang perlu diubah. `/auth/callback` harus tetap ada di daftar Redirect URLs Supabase (sudah begitu sejak awal).
+- Env baru (opsional) untuk `.env.example`: `TRUSTED_PROXY_IP_HEADER=`.
+  - Di Cloudflare Workers biarkan kosong (otomatis pakai `cf-connecting-ip`).
+  - Di Docker/self-host di belakang reverse proxy yang menimpa header, isi nama headernya, misalnya `x-real-ip`.
+  - Kalau tidak ada proxy, biarkan kosong (semua login berbagi batas 60 per jam).
+  - Kalau suatu saat deteksi Workers tidak jalan, `TRUSTED_PROXY_IP_HEADER=cf-connecting-ip` juga benar di Cloudflare.
+- Migration `20261219040000_login_rate_limit.sql` tetap harus dijalankan di Supabase lokal, dan nanti di cloud. Lambang sudah menjalankannya manual di DB lokal tanpa mencatatnya; lihat catatannya di REPORT-v2 kalau `migration up` bilang "already exists".
+
+Teknis:
+- Commit di `dev`: 8a14ecb (B1), 4a70a5c (B2), 83d0635 (B3, B4), lalu commit HANDOFF ini. Di-push ke `origin/dev` setelah scan secret bersih.
+- File baru: `src/lib/auth/otp-confirm.ts` (`isSameOriginPost`, `parseOtpType`, `parseTokenHash`), `src/app/auth/confirm/page.tsx`, `tests/security-login-csrf.test.ts`.
+- File diubah: `src/lib/site-url.ts`, `src/app/auth/callback/route.ts` (GET + POST baru, redirect 303), `src/lib/auth/magic-link.ts` (`limitEmailKey`, `clientIp(headers, source)`, `isCloudflareWorkers`, `SHARED_IP_LIMIT`), `src/app/login/actions.ts` (ember bersama → `p_ip_limit: 60`), `src/lib/env.ts` (`serverEnv.trustedProxyIpHeader`).
+- Tes: tambahan di `security-redirect.test.ts` (bypass dot-segment dan ter-encode ganda), `security-login.test.ts` (B3, B4), dan `sql-login-limit.test.ts` (ember bersama 60 di SQL asli).
+- Hasil: `npx vitest run` = 207 tes lulus (16 file), `npx tsc --noEmit` bersih, `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN= npm run build` sukses (route baru `/auth/confirm`). Port 3000 sudah dinyalakan ulang dengan override.
+- Saya tidak mengubah `.env.local`, Dockerfile, docker-compose, `.env.example`, wrangler, atau `supabase/config.toml`, dan tidak menyentuh branch `security/audit-v2`.
+
+Next: MERCY (env + migration), owner (#1, #12, keputusan B5), lalu LAMBANG cek ulang.
+
 ## [CODER] 2026-12-19 security fixes v1
 
 Selesai (temuan audit keamanan v1 dari Lambang, `security/REPORT.md` di commit d887769):
