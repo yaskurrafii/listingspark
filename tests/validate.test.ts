@@ -52,6 +52,7 @@ describe("cleaning helpers", () => {
     expect(() => parseProductInput({ product: "x".repeat(201) })).toThrow(/too long/);
     expect(parseProductInput({ product: "  mug  ", details: "" })).toEqual({
       product: "mug",
+      material: undefined,
       details: undefined,
       audience: undefined,
       keywords: undefined,

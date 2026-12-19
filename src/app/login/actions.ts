@@ -14,7 +14,7 @@ export async function sendMagicLink(_prev: LoginState, formData: FormData): Prom
   if (!EMAIL.test(email)) return { status: "error", message: "Please enter a valid email address." };
 
   const supabase = await createSupabaseServerClient();
-  if (!supabase) return { status: "error", message: "Sign-in isn't set up yet. Please try again later." };
+  if (!supabase) return { status: "error", message: "Sign-in is not set up yet on this server. Please try again later." };
 
   const origin = siteOrigin(null, await headers());
   const { error } = await supabase.auth.signInWithOtp({

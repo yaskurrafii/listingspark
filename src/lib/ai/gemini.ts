@@ -31,7 +31,12 @@ export function mapGeminiError(e: unknown): AppError {
   if (e instanceof AppError) return e;
   const status = errorStatus(e);
   const msg = e instanceof Error ? e.message : String(e);
-  if (status === 429 || /RESOURCE_EXHAUSTED|quota|rate.?limit|too many requests/i.test(msg)) {
+  const exhausted = status === 429 || /RESOURCE_EXHAUSTED|quota|rate.?limit|too many requests/i.test(msg);
+  // A per-day quota (quotaId "...PerDay...") will not recover in minutes; per-minute limits will.
+  if (exhausted && /PerDay|per day|daily/i.test(msg)) {
+    return new AppError("ai_quota", MESSAGES.aiQuota, { cause: e });
+  }
+  if (exhausted) {
     return new AppError("ai_busy", MESSAGES.aiBusy, { cause: e });
   }
   if (status === 503 || status === 504 || /UNAVAILABLE|overloaded|DEADLINE_EXCEEDED/i.test(msg)) {

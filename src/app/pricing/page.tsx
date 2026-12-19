@@ -4,7 +4,10 @@ import { createSupabaseAdminClient, getCurrentUser } from "@/lib/supabase/server
 import { createSupabaseUsageStore } from "@/lib/usage/supabase-store";
 import type { Plan } from "@/lib/usage/types";
 
-export const metadata: Metadata = { title: "Pricing | ListingSpark" };
+export const metadata: Metadata = {
+  title: "Pricing: Free or Pro | ListingSpark",
+  description: "Free: 3 Etsy listings a day. Pro: no daily limit for $9 per month.",
+};
 
 export default async function PricingPage({
   searchParams,
@@ -22,59 +25,103 @@ export default async function PricingPage({
       plan = null;
     }
   }
+  const isPro = plan === "pro" || already === "pro";
 
   return (
-    <div>
-      <h1 className="font-display text-3xl font-bold">Pricing</h1>
-      <p className="mt-2 text-muted">Every listing follows Etsy&apos;s limits: title up to 140 characters, 13 tags of up to 20 characters.</p>
-
-      {error === "checkout_unavailable" && (
-        <p role="alert" className="mt-4 rounded border border-accent/40 bg-warn-bg p-3 font-semibold text-accent-dark">
-          Checkout isn&apos;t available right now. Please try again later.
-        </p>
-      )}
-      {(already === "pro" || plan === "pro") && (
-        <p role="status" className="mt-4 rounded border border-line bg-white p-3 font-semibold text-good">
-          You&apos;re on Pro. Enjoy unlimited listings.
-        </p>
-      )}
-
-      <div className="mt-6 grid gap-4 sm:grid-cols-2">
-        <section className="rounded-lg border border-line bg-white/60 p-5" aria-labelledby="free-plan">
-          <h2 id="free-plan" className="text-xl font-bold">Free</h2>
-          <p className="mt-1 font-display text-3xl">$0</p>
-          <ul className="mt-4 list-disc space-y-1 pl-5 text-muted">
-            <li>3 listings per day (resets 00:00 UTC)</li>
-            <li>Title, 13 tags and description</li>
-          </ul>
-          <Link href="/" className="mt-5 inline-flex min-h-11 items-center rounded border border-ink px-4 font-semibold hover:bg-line/60">
-            Write a free listing
-          </Link>
+    <>
+      <div className="wrap">
+        <section className="pricing-intro" aria-labelledby="page-title">
+          <h1 id="page-title">Three free listings a day, or no limit for $9 a month</h1>
+          <p>
+            Both plans write the same title, 13 tags and description. Pro only removes the daily limit, for days when
+            you list a whole batch.
+          </p>
         </section>
 
-        <section className="rounded-lg border-2 border-accent bg-white p-5" aria-labelledby="pro-plan">
-          <h2 id="pro-plan" className="text-xl font-bold">Pro</h2>
-          <p className="mt-1 font-display text-3xl">
-            $9<span className="text-base text-muted">/month</span>
-          </p>
-          <ul className="mt-4 list-disc space-y-1 pl-5 text-muted">
-            <li>Unlimited listings</li>
-            <li>Cancel any time from your Lemon Squeezy receipt email</li>
-          </ul>
-          {plan === "pro" ? (
-            <p className="mt-5 font-semibold text-good">Your current plan</p>
-          ) : user ? (
-            <a href="/api/checkout" className="mt-5 inline-flex min-h-11 items-center rounded bg-accent px-4 font-semibold text-white hover:bg-accent-dark">
-              Upgrade to Pro
-            </a>
-          ) : (
-            <Link href="/login?next=/pricing" className="mt-5 inline-flex min-h-11 items-center rounded bg-accent px-4 font-semibold text-white hover:bg-accent-dark">
-              Sign in to upgrade
+        <section className="plans" id="compare" aria-label="Plans">
+          <article className="plan" aria-labelledby="free-name">
+            <h2 className="plan__name" id="free-name">
+              Free
+            </h2>
+            <p className="plan__price">
+              <span className="plan__amount">$0</span>
+            </p>
+            <p className="plan__for">For trying ListingSpark, or shops that add a few items a week.</p>
+            <ul>
+              <li>3 listings per day, back at 00:00 UTC</li>
+              <li>Title, 13 tags and description</li>
+              <li>Copy buttons for each part</li>
+              <li className="no">More than 3 listings in one day</li>
+            </ul>
+            <Link className="btn btn-secondary btn-block" href="/">
+              Write a free listing
             </Link>
-          )}
+          </article>
+
+          <article className="plan plan--pro" aria-labelledby="pro-name">
+            <h2 className="plan__name" id="pro-name">
+              Pro
+            </h2>
+            <p className="plan__price">
+              <span className="plan__amount">$9</span>
+              <span className="plan__per">per month, USD</span>
+            </p>
+            <p className="plan__for">For sellers who list or refresh many items at once.</p>
+            <ul>
+              <li>No daily limit on listings</li>
+              <li>Title, 13 tags and description</li>
+              <li>Copy buttons for each part</li>
+              <li>Cancel any time from your billing page</li>
+            </ul>
+            {isPro ? (
+              <p className="status-note" role="status">
+                You are on Pro. There is no daily limit on your listings.
+              </p>
+            ) : (
+              <a className="btn btn-primary btn-block btn-lg" href="/api/checkout">
+                Upgrade to Pro for $9/month
+              </a>
+            )}
+            {error === "checkout_unavailable" && (
+              <p className="status-note status-note--error" role="alert">
+                Checkout is not available right now. Please try again later.
+              </p>
+            )}
+            <p className="fine">
+              Payment is handled by Lemon Squeezy. Prices may show in your local currency at checkout.
+              {!user && !isPro && " You sign in with your email first, so Pro is added to your account."}
+            </p>
+          </article>
         </section>
       </div>
-      <p className="mt-4 text-sm text-muted">Payments are handled by Lemon Squeezy. After paying, Pro turns on within a minute.</p>
-    </div>
+
+      <section className="faq" aria-labelledby="faq-title">
+        <div className="wrap">
+          <h2 id="faq-title">Questions about the limit and billing</h2>
+          <details>
+            <summary>When do my 3 free listings come back?</summary>
+            <p>Every day at 00:00 UTC. The form shows how many you have left today.</p>
+          </details>
+          <details>
+            <summary>Does a failed try use one of my free listings?</summary>
+            <p>No. If the AI service is down or out of capacity, the try is not counted.</p>
+          </details>
+          <details>
+            <summary>Who takes my payment for Pro?</summary>
+            <p>
+              Lemon Squeezy processes the payment and sends your receipt. ListingSpark does not see or store your card
+              number.
+            </p>
+          </details>
+          <details>
+            <summary>Can it write the description in my language?</summary>
+            <p>
+              No. You can write your notes in simple English, and the title, tags and description always come out in
+              English.
+            </p>
+          </details>
+        </div>
+      </section>
+    </>
   );
 }

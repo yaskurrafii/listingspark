@@ -27,6 +27,16 @@ describe("Gemini adapter (fake client)", () => {
     expect(mapGeminiError(new ApiError({ status: 503, message: "UNAVAILABLE" })).code).toBe("ai_busy");
   });
 
+  it("maps a per-day Gemini quota (all users) to the out-of-capacity message", async () => {
+    const err = new ApiError({
+      status: 429,
+      message:
+        '{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","details":[{"violations":[{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}]}}',
+    });
+    const ai = createGeminiAI({ apiKey: "fake", client: clientThatThrows(err) });
+    await expect(ai.generate(input)).rejects.toMatchObject({ code: "ai_quota", message: MESSAGES.aiQuota });
+  });
+
   it("gives a friendly error when the API key is missing (no crash)", async () => {
     const ai = createGeminiAI({ apiKey: undefined });
     await expect(ai.generate(input)).rejects.toMatchObject({

@@ -1,45 +1,325 @@
-@import "tailwindcss";
+/* ListingSpark UI. Ported from the designer prototype (design/listingspark/styles.css, spec.md).
+   Status: draft without direction (no DESIGN.md yet). Light theme only. Mobile-first; wider states at 40em and 64em.
+   Changes from the prototype: the prototype state bar is removed; .signin, .status-note and
+   .site-nav button were added for login (required by the product spec, not in the prototype). */
+:root {
+  /* Color: 2 core + 1 accent, neutrals not counted (R-29). Ratios measured, see spec.md. */
+  --paper: #FAF6EF;      /* page background, warm like kraft/packing paper */
+  --surface: #FFFFFF;    /* form + result panels */
+  --sand: #F3EBDD;       /* quiet fill: tag chips, nav hover */
+  --ink: #22201C;        /* body text, 15.09:1 on paper */
+  --ink-2: #5A5249;      /* secondary text, 7.12:1 on paper, 6.48:1 on sand */
+  --line: #D9CFC2;       /* decorative dividers only, never a control edge */
+  --edge: #8A7F72;       /* input and chip borders, 3.92:1 on white (non-text 3:1) */
+  --green: #1F5C4A;      /* primary action, white text 7.81:1 */
+  --green-dark: #16463A; /* hover/active, white text 10.65:1 */
+  --green-tint: #E6EFEA; /* success note bg, green text 6.66:1 */
+  --marigold: #F2B441;   /* the one accent: punched hole on tag chips + 13/13 count */
+  --marigold-tint: #FBF1DA;
+  --red: #A3321F;        /* error text 6.92:1 on white, 5.93:1 on tint */
+  --red-tint: #FBEAE5;
 
-/*
- * Draft without direction (designer prototype not available yet).
- * Paper + ink + one terracotta accent: reads as a handmade-shop tool, not a tech dashboard.
- * Dials: ENERGY 1 / RHYTHM 1 / MOTION 1.
- */
-@theme {
-  --color-paper: #fbf8f3;
-  --color-ink: #1f1b16;
-  --color-muted: #5c544a;
-  --color-line: #ddd5c8;
-  --color-accent: #a63d1c;
-  --color-accent-dark: #842f14;
-  --color-good: #2f6b3a;
-  --color-warn-bg: #fdf1e7;
-  --font-display: Georgia, "Iowan Old Style", "Times New Roman", serif;
+  /* Type: serif display for a handmade, shop-label voice; system sans for body so
+     non-native readers get the most familiar letterforms and nothing downloads. */
+  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --fs-h1: clamp(1.75rem, 1.2rem + 2.6vw, 2.75rem);
+  --fs-h2: clamp(1.25rem, 1.1rem + 0.7vw, 1.5rem);
+  --fs-body: 1rem;      /* 16px: also stops iOS zoom-on-focus in inputs */
+  --fs-small: 0.875rem;
+  --lh-body: 1.55;
+
+  /* Spacing: 4px base. Mobile uses the lower steps, desktop sections step up. */
+  --s-1: 0.25rem; --s-2: 0.5rem; --s-3: 0.75rem; --s-4: 1rem;
+  --s-5: 1.5rem;  --s-6: 2rem;   --s-7: 3rem;    --s-8: 4rem;
+
+  /* Radius: three values only, used by role (R-11). */
+  --r-sm: 4px;   /* inputs, chips */
+  --r-md: 8px;   /* buttons, notices */
+  --r-lg: 14px;  /* the two working panels */
+
+  --tap: 44px;
+  --focus: 3px solid var(--ink);
 }
 
-html {
-  background: var(--color-paper);
-  color: var(--color-ink);
+*, *::before, *::after { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: var(--fs-body)/var(--lh-body) var(--font-body);
 }
 
-a[href],
-button:not(:disabled),
-summary,
-label[for] {
-  cursor: pointer;
-}
-button:disabled {
-  cursor: not-allowed;
+img { max-width: 100%; height: auto; }
+
+h1, h2, h3 { font-family: var(--font-display); font-weight: 700; line-height: 1.15; margin: 0; }
+h1 { font-size: var(--fs-h1); letter-spacing: -0.01em; }
+h2 { font-size: var(--fs-h2); }
+h3 { font-size: 1.0625rem; font-family: var(--font-body); }
+p { margin: 0; }
+
+a { color: var(--green); text-underline-offset: 0.18em; }
+a:hover { color: var(--green-dark); text-decoration-thickness: 2px; }
+
+/* Affordances (R-39): pointer on every enabled control, not-allowed when disabled. */
+a[href], button, summary, select, label[for], [role="button"] { cursor: pointer; }
+button:disabled, [aria-disabled="true"] { cursor: not-allowed; }
+
+/* Focus (R-32): ink ring with offset, visible on paper, white, and green. */
+:focus-visible { outline: var(--focus); outline-offset: 2px; }
+.btn-primary:focus-visible { outline-offset: 3px; }
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
 }
 
-:focus-visible {
-  outline: 3px solid var(--color-accent);
-  outline-offset: 2px;
+.skip-link {
+  position: absolute; left: var(--s-4); top: -100px; z-index: 50;
+  background: var(--ink); color: #fff; padding: var(--s-3) var(--s-4); border-radius: var(--r-md);
+}
+.skip-link:focus { top: var(--s-2); color: #fff; }
+
+.wrap { width: 100%; max-width: 72rem; margin: 0 auto; padding: 0 var(--s-4); }
+
+/* ---------- Header ---------- */
+.site-header { border-bottom: 1px solid var(--line); }
+.site-header .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-4); min-height: 64px; }
+.wordmark {
+  font-family: var(--font-display); font-weight: 700; font-size: 1.25rem; color: var(--ink);
+  text-decoration: none; display: inline-flex; align-items: center; gap: var(--s-2); min-height: var(--tap);
+}
+.wordmark:hover { color: var(--ink); }
+/* Placeholder mark until a real logo is supplied (R-23): a plain hang-tag outline. */
+.wordmark__tag {
+  width: 14px; height: 20px; border: 2px solid var(--ink); border-radius: 2px 2px 3px 3px;
+  position: relative; transform: rotate(-12deg);
+}
+.wordmark__tag::before {
+  content: ""; position: absolute; top: 3px; left: 50%; width: 4px; height: 4px; margin-left: -2px;
+  border-radius: 50%; background: var(--marigold); box-shadow: 0 0 0 1px var(--ink);
+}
+.site-nav { display: flex; align-items: center; gap: var(--s-1); }
+.site-nav a {
+  display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 var(--s-2); white-space: nowrap;
+  color: var(--ink); text-decoration: none; border-radius: var(--r-md); font-weight: 500;
+}
+.site-nav a:hover { background: var(--sand); color: var(--ink); }
+.site-nav a[aria-current="page"] { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.35em; }
+
+/* ---------- Buttons ---------- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2);
+  min-height: var(--tap); padding: 0 var(--s-4);
+  border-radius: var(--r-md); border: 1px solid transparent;
+  font: 600 var(--fs-body)/1.2 var(--font-body); text-decoration: none; text-align: center;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.btn-primary { background: var(--green); color: #fff; }
+.btn-primary:hover { background: var(--green-dark); color: #fff; }
+.btn-primary:active { background: var(--ink); }
+.btn-primary:disabled { background: var(--edge); color: #fff; }
+.btn-secondary { background: var(--surface); color: var(--ink); border-color: var(--edge); }
+.btn-secondary:hover { border-color: var(--ink); background: var(--paper); color: var(--ink); }
+.btn-secondary:active { background: var(--sand); }
+.btn-block { width: 100%; }
+.btn-lg { min-height: 52px; font-size: 1.0625rem; }
+
+/* ---------- Generator page ---------- */
+.intro { padding: var(--s-6) 0 var(--s-5); }
+.intro h1 { max-width: 20ch; }
+.intro__lede { margin-top: var(--s-3); max-width: 38rem; color: var(--ink-2); font-size: 1.0625rem; }
+
+.workspace { display: grid; gap: var(--s-5); padding-bottom: var(--s-7); }
+
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--s-5) var(--s-4); }
+.panel__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-2); margin-bottom: var(--s-4); }
+
+.quota { font-size: var(--fs-small); color: var(--ink-2); }
+.quota strong { color: var(--ink); }
+
+/* Form */
+.field { display: grid; gap: var(--s-1); margin-bottom: var(--s-4); }
+.field label { font-weight: 600; }
+.field .hint { font-size: var(--fs-small); color: var(--ink-2); }
+.optional { font-weight: 400; color: var(--ink-2); }
+.input, .textarea {
+  width: 100%; min-height: var(--tap); padding: var(--s-2) var(--s-3);
+  font: inherit; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--edge); border-radius: var(--r-sm);
+}
+.input:hover, .textarea:hover { border-color: var(--ink); }
+.textarea { min-height: 6.5rem; resize: vertical; }
+.input::placeholder, .textarea::placeholder { color: var(--ink-2); opacity: 1; }
+.field--error .input, .field--error .textarea { border-color: var(--red); border-width: 2px; }
+.field-error { color: var(--red); font-size: var(--fs-small); font-weight: 600; }
+.field-error::before { content: "! "; }
+.form-foot { display: grid; gap: var(--s-3); margin-top: var(--s-5); }
+.form-foot .note { font-size: var(--fs-small); color: var(--ink-2); }
+
+/* Result panel: React renders only the active state, so no hide/show rules are needed here. */
+.example-label { font-size: var(--fs-small); color: var(--ink-2); margin-bottom: var(--s-4); }
+.example-label strong { color: var(--ink); }
+
+.empty-guide { color: var(--ink-2); }
+.empty-guide ol { margin: var(--s-3) 0 0; padding-left: 1.25rem; display: grid; gap: var(--s-2); }
+.empty-guide li::marker { color: var(--ink); font-weight: 700; }
+
+.loading { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-4) 0; }
+.loading p { font-weight: 600; }
+.loading .sub { display: block; font-weight: 400; color: var(--ink-2); font-size: var(--fs-small); margin-top: 2px; }
+.spinner {
+  flex: none; width: 28px; height: 28px; border-radius: 50%;
+  border: 3px solid var(--line); border-top-color: var(--green);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .spinner { animation: spin 0.9s linear infinite; }
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Output blocks */
+.out { padding: var(--s-4) 0; border-top: 1px solid var(--line); }
+.out:first-of-type { border-top: 0; padding-top: 0; }
+.out__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); margin-bottom: var(--s-3); }
+.out__head h3 { display: flex; align-items: baseline; gap: var(--s-2); }
+.count { font: 600 var(--fs-small)/1 var(--font-body); color: var(--ink-2); }
+.count--full { background: var(--marigold); color: var(--ink); padding: 3px 6px; border-radius: var(--r-sm); }
+.out__title { font-size: 1.0625rem; font-weight: 600; overflow-wrap: anywhere; }
+.out__desc { white-space: pre-line; color: var(--ink); overflow-wrap: anywhere; }
+.out__desc-wrap { max-height: 16rem; overflow: auto; padding: var(--s-3); background: var(--paper); border-radius: var(--r-sm); border: 1px solid var(--line); }
+
+.copy-btn { min-height: var(--tap); }
+.copy-btn[data-copied="true"] { background: var(--green-tint); border-color: var(--green); color: var(--green); }
+
+/* Identity motif: each tag is a hang-tag with a marigold punched hole. Tap to copy one. */
+.tags { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.tag {
+  display: inline-flex; align-items: center; gap: var(--s-2);
+  min-height: var(--tap); max-width: 100%; padding: 0 var(--s-3) 0 var(--s-3);
+  background: var(--sand); color: var(--ink); border: 1px solid var(--edge);
+  border-radius: var(--r-sm) 22px 22px var(--r-sm); /* tag silhouette: square back, rounded front */
+  font: 500 0.9375rem/1.2 var(--font-body); text-align: left;
+}
+.tag::before {
+  content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--marigold); box-shadow: 0 0 0 1.5px var(--ink);
+}
+.tag:hover { border-color: var(--ink); background: var(--marigold-tint); }
+.tag:active { background: var(--marigold); }
+.tag[data-copied="true"] { background: var(--green-tint); border-color: var(--green); }
+.tag[data-copied="true"]::after { content: "Copied"; font-size: 0.75rem; font-weight: 700; color: var(--green); }
+.tags-help { margin-top: var(--s-3); font-size: var(--fs-small); color: var(--ink-2); }
+
+/* Notices (error, limit) */
+.notice { border-radius: var(--r-md); padding: var(--s-4); }
+.notice h3 { font-family: var(--font-display); font-size: 1.25rem; margin-bottom: var(--s-2); }
+.notice p + p { margin-top: var(--s-2); }
+.notice .actions { display: grid; gap: var(--s-2); margin-top: var(--s-4); }
+.notice--error { background: var(--red-tint); border: 1px solid var(--red); }
+.notice--error h3 { color: var(--red); }
+.notice--error h3::before { content: "Error: "; } /* status in words, not color only */
+.notice--limit { background: var(--marigold-tint); border: 1px solid var(--edge); }
+.notice--limit .perks { margin: var(--s-3) 0 0; padding-left: 1.25rem; }
+.notice--info { background: var(--surface); border: 1px solid var(--edge); }
+.notice .fine { font-size: var(--fs-small); color: var(--ink-2); }
+
+.toast { min-height: 1.5em; font-size: var(--fs-small); color: var(--green); font-weight: 600; margin-top: var(--s-2); }
+
+/* Etsy limits strip */
+.limits { border-top: 1px solid var(--line); padding: var(--s-6) 0 var(--s-7); }
+.limits h2 { margin-bottom: var(--s-4); }
+.limits dl { margin: 0; display: grid; gap: var(--s-4); }
+.limits dt { font-weight: 700; }
+.limits dd { margin: 2px 0 0; color: var(--ink-2); }
+
+/* Footer */
+.site-footer { border-top: 1px solid var(--line); padding: var(--s-5) 0 var(--s-6); font-size: var(--fs-small); color: var(--ink-2); }
+.site-footer .wrap { display: grid; gap: var(--s-2); }
+
+/* ---------- Pricing page ---------- */
+.pricing-intro { padding: var(--s-6) 0 var(--s-5); }
+.pricing-intro h1 { max-width: 18ch; }
+.pricing-intro p { margin-top: var(--s-3); color: var(--ink-2); max-width: 36rem; font-size: 1.0625rem; }
+
+.plans { display: grid; gap: var(--s-4); padding-bottom: var(--s-6); }
+.plan { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--s-5) var(--s-4); display: grid; gap: var(--s-4); align-content: start; }
+/* Pro carries the weight because it is the page's one conversion goal (spec.md). */
+.plan--pro { border: 2px solid var(--green); }
+.plan__name { font-family: var(--font-display); font-size: 1.5rem; }
+.plan__price { display: flex; align-items: baseline; gap: var(--s-2); }
+.plan__amount { font-family: var(--font-display); font-size: 2.5rem; font-weight: 700; line-height: 1; }
+.plan__per { color: var(--ink-2); }
+.plan__for { color: var(--ink-2); }
+.plan ul { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--s-2); }
+.plan li { padding-left: 1.5rem; position: relative; }
+.plan li::before { content: ""; position: absolute; left: 0.2rem; top: 0.5em; width: 0.7rem; height: 0.4rem; border-left: 2px solid var(--green); border-bottom: 2px solid var(--green); transform: rotate(-45deg); }
+.plan li.no::before { border-bottom: 0; width: 0.7rem; height: 0; top: 0.75em; border-left: 0; border-top: 2px solid var(--ink-2); transform: none; }
+.plan li.no { color: var(--ink-2); }
+.plan .fine { font-size: var(--fs-small); color: var(--ink-2); }
+.faq { border-top: 1px solid var(--line); padding: var(--s-6) 0 var(--s-7); }
+.faq h2 { margin-bottom: var(--s-3); }
+.faq details { border-bottom: 1px solid var(--line); max-width: 56rem; } /* keeps the +/- marker near its question on wide screens */
+.faq summary { min-height: var(--tap); padding: var(--s-3) 0; font-weight: 600; display: flex; justify-content: space-between; align-items: center; gap: var(--s-3); list-style: none; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after { content: "+"; font-size: 1.25rem; font-weight: 400; flex: none; }
+.faq details[open] summary::after { content: "\2212"; }
+.faq summary:hover { color: var(--green); }
+.faq details p { padding: 0 0 var(--s-4); color: var(--ink-2); max-width: 40rem; }
+
+/* ---------- 40em (~640px): large phones landscape, small tablets ---------- */
+@media (min-width: 40em) {
+  .wrap { padding: 0 var(--s-5); }
+  .panel { padding: var(--s-5); }
+  .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-4); }
+  /* labels can wrap to 2 lines in one column: keep both inputs on one baseline */
+  .form-row .field { grid-template-rows: 1fr auto; }
+  .form-row .field label { align-self: end; }
+  .form-foot { grid-template-columns: auto 1fr; align-items: center; }
+  .notice .actions { grid-template-columns: auto auto; justify-content: start; }
+  .plans { grid-template-columns: 1fr 1fr; }
+  .limits dl { grid-template-columns: repeat(3, 1fr); gap: var(--s-5); }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  * {
-    animation: none !important;
-    transition: none !important;
-  }
+/* ---------- 64em (~1024px): form and result side by side ---------- */
+@media (min-width: 64em) {
+  .intro { padding: var(--s-7) 0 var(--s-6); }
+  .workspace { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: var(--s-6); align-items: start; }
+  .result { position: sticky; top: var(--s-4); }
+  .panel { padding: var(--s-6); }
+  .pricing-intro { padding: var(--s-7) 0 var(--s-6); }
+  .plans { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); max-width: 56rem; gap: var(--s-5); }
+  .plan { padding: var(--s-6); }
 }
+
+/* ---------- Added for the real app (login, account status) ---------- */
+/* Sign out is a POST form, so its button must look like the nav links beside it. */
+.site-nav form { display: contents; }
+.site-nav button {
+  display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 var(--s-2); white-space: nowrap;
+  background: none; border: 0; border-radius: var(--r-md); font: 500 var(--fs-body)/1.2 var(--font-body); color: var(--ink);
+}
+.site-nav button:hover { background: var(--sand); }
+
+/* Login is required before generating: this box takes the form's place when signed out. */
+.signin { display: grid; gap: var(--s-3); }
+.signin p { color: var(--ink-2); }
+.signin .field { margin-bottom: 0; }
+
+/* One-line status under a heading: Pro confirmation, checkout problems, sent sign-in link. */
+.status-note { border-radius: var(--r-md); padding: var(--s-3) var(--s-4); border: 1px solid var(--green); background: var(--green-tint); color: var(--green); font-weight: 600; }
+.status-note--error { border-color: var(--red); background: var(--red-tint); color: var(--red); }
+
+.login { padding: var(--s-6) 0 var(--s-7); max-width: 32rem; }
+.login h1 { margin-bottom: var(--s-3); }
+.login .intro__lede { margin: 0 0 var(--s-5); }
+
+/* Terms and Privacy pages: long-form reading width */
+.legal { max-width: 44rem; padding-top: var(--s-6); padding-bottom: var(--s-7); }
+.legal h2 { font-size: 1.25rem; margin: var(--s-5) 0 var(--s-2); }
+.legal p + p { margin-top: var(--s-3); }
+.legal ul { margin: var(--s-2) 0 0; padding-left: 1.25rem; display: grid; gap: var(--s-2); }
+.legal__updated { color: var(--ink-2); font-size: var(--fs-small); margin: var(--s-2) 0 var(--s-4); }
+.legal__more { margin-top: var(--s-6); }

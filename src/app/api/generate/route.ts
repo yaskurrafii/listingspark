@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
     const result = await generateForUser({
       userId: user.id,
       input,
-      usage: createSupabaseUsageStore(admin),
+      usage: createSupabaseUsageStore(admin, undefined, serverEnv.proDailyCap()),
       ai: createGeminiAI({ apiKey: serverEnv.geminiApiKey(), model: serverEnv.geminiModel() }),
     });
     return NextResponse.json({ ok: true, ...result });

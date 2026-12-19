@@ -1,0 +1,80 @@
+## [CODER] 2026-12-19
+
+Selesai:
+- Aplikasi ListingSpark v1 sudah dibuat. Penjual Etsy mengisi info produk, lalu AI (Gemini) membuat judul, 13 tag, dan deskripsi. Tampilan dalam bahasa Inggris dan enak dipakai di HP.
+- Tampilan sudah memakai desain Fauzy (folder `design\listingspark`): warna, huruf, form "About your item", panel hasil dengan 6 keadaan (kosong, sedang menulis, berhasil, error layanan, kuota AI habis, limit harian), tombol salin judul/tag/deskripsi, dan halaman harga. Semua logika tetap buatan saya dan tersambung ke server sungguhan.
+- Keputusan PM yang sudah diterapkan:
+  1. Jatah gratis reset tiap jam 00:00 UTC.
+  2. Pengunjung yang belum login tetap bisa melihat form dan contoh hasil (mug keramik). Baru saat menekan "Write my listing" diminta login lewat email. Catatan yang sudah diketik disimpan di browser, dan muncul lagi setelah login. Jatah hanya dihitung untuk user yang sudah login.
+  3. Pro tetap ditulis "unlimited", tapi di server ada batas diam-diam 200 kali per hari per user Pro (bisa diubah lewat env `PRO_DAILY_CAP`). Kalau kena, user Pro melihat pesan ramah "try again tomorrow" tanpa angka. Ada tesnya.
+  4. Halaman /terms dan /privacy sudah ada (bahasa Inggris sederhana, menyebut Lemon Squeezy sebagai merchant of record, Supabase, Gemini, dan Cloudflare sebagai pemroses data), dan ditautkan di footer. PENTING: ini hanya template, bukan nasihat hukum.
+  5. Link checkout Lemon Squeezy diambil dari env `LEMONSQUEEZY_CHECKOUT_URL`.
+- Batas gratis 3 kali per hari per user dijaga di database, jadi tidak bisa diakali dengan klik cepat berkali-kali. Percobaan ke-4 muncul "Daily limit reached (3/3). Upgrade to Pro for unlimited." dengan tombol upgrade.
+- Kalau AI gagal atau sibuk, jatah hari itu tidak berkurang (dikembalikan otomatis).
+- Pro ($9/bulan lewat Lemon Squeezy, mode TEST). Saat pembayaran masuk, server memeriksa tanda tangan rahasia (X-Signature). Kalau cocok, user jadi Pro. Kalau langganan berakhir (expired), user kembali ke Free.
+- Hasil AI selalu dirapikan di server: judul paling panjang 140 huruf, tepat 13 tag, tiap tag paling panjang 20 huruf.
+- Kalau Gemini sibuk (error 429 sementara), user melihat "Our AI is busy, try again in a few minutes." Kalau kuota harian Gemini habis untuk semua user, user melihat pesan terpisah "out of AI capacity for today, come back after 00:00 UTC" (sesuai desain).
+- Field baru "Material" (opsional) sesuai desain, ikut dikirim ke AI.
+- 43 tes otomatis lulus. `npm run build` lulus.
+- Preview lokal sedang jalan di http://localhost:3000 (tanpa kunci API).
+
+Belum:
+- Belum dicoba dengan Gemini, Supabase, dan Lemon Squeezy yang asli, karena kuncinya belum ada di komputer ini. Semua sudah dites dengan versi palsu (fake).
+- Belum dites di Supabase lokal milik DevOps: saya cek port 54321 dan tidak ada yang jalan, jadi tidak bisa. Sebagai gantinya, file SQL (kedua migration) dijalankan di PGlite (Postgres ringan di dalam tes). PGlite menjalankan perintah satu per satu, jadi tes "banyak permintaan sekaligus" di sana bukan balapan sungguhan. Perlu dites ulang di Supabase asli.
+- Tanpa kunci, tombol "Email me a sign-in link" hanya menampilkan pesan error yang ramah (login belum bisa jalan).
+- Halaman Terms/Privacy belum punya alamat email kontak, karena saya tidak tahu email resmi yang mau dipakai.
+- File wrangler (konfigurasi Cloudflare) tidak saya buat karena itu bagian Mercy. Build Cloudflare saat ini hanya jalan dengan tambahan `--skipWranglerConfigCheck`.
+
+Cek SELESAI JIKA:
+- [ ] generate menghasilkan judul, 13 tag, dan deskripsi. Cara cek: isi `.env`, jalankan `npm run dev`, buka http://localhost:3000, isi "What are you selling?", tekan "Write my listing", login lewat email, lalu tekan lagi. Harus keluar judul, 13 tag, dan deskripsi. (Lulus dengan AI palsu di tes; belum dengan Gemini asli. Butuh GEMINI_API_KEY dan project Supabase.)
+- [ ] percobaan ke-4 dalam sehari muncul pesan "limit habis". Cara cek: dengan akun Free, generate 4 kali. Yang ke-4 harus muncul "Daily limit reached (3/3). Upgrade to Pro for unlimited." dan tombol upgrade. (Lulus di tes dengan data palsu dan SQL asli di PGlite; belum di Supabase asli.)
+- [ ] pembayaran test Lemon Squeezy bikin user jadi Pro. Cara cek: login, buka /pricing, klik "Upgrade to Pro for $9/month", bayar dengan kartu test 4242 4242 4242 4242. Kembali ke situs: /pricing harus menulis akun sudah Pro, dan di halaman utama tertulis "Pro: no daily limit". (Tanda tangan webhook dan perubahan Free/Pro lulus di tes palsu; belum dengan akun test Lemon Squeezy asli. Butuh akun Lemon Squeezy dan URL situs yang bisa diakses dari internet.)
+
+Butuh keputusan:
+1. Kalau user membatalkan langganan ("cancelled"), saya biarkan tetap Pro sampai masa bayarnya habis ("expired"), baru kembali ke Free. Ini cara umum Lemon Squeezy. Setuju?
+2. Model AI bawaan: `gemini-3.8-flash`. Alternatif lebih hemat kuota: `gemini-3.5-flash-lite`. Bisa diganti lewat env GEMINI_MODEL tanpa ubah kode.
+3. Email kontak untuk halaman Terms/Privacy (dan untuk permintaan hapus data). Sekarang belum ditulis.
+4. Perbedaan kecil dengan desain (saya ikuti spec/PM): judul kotak limit memakai kalimat persis dari spec ("Daily limit reached (3/3)..."); tombol Upgrade di kotak limit langsung ke checkout Lemon Squeezy; tampilan sign-in muncul di panel hasil (desain tidak punya keadaan ini, karena desain belum mengenal aturan "login saat menekan tombol").
+5. Next.js 16 memberi peringatan bahwa `middleware.ts` sudah usang (penggantinya `proxy.ts`). Saya tetap pakai `middleware.ts` karena `proxy.ts` di Cloudflare (OpenNext) masih eksperimental. Aman untuk sekarang.
+
+Permintaan ke DEVOPS (Mercy):
+- Env var (isi nilainya di `.env` lokal / `.dev.vars` / secret Cloudflare, jangan di-commit):
+  - `NEXT_PUBLIC_SUPABASE_URL`: URL project Supabase.
+  - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`: publishable key Supabase (atau anon key lama), aman untuk browser.
+  - `SUPABASE_SECRET_KEY`: secret key / service_role Supabase, HANYA di server. Dipakai untuk hitung kuota dan ubah plan.
+  - `NEXT_PUBLIC_SITE_URL`: alamat publik situs, dipakai untuk link login di email.
+  - `GEMINI_API_KEY`: API key Google AI Studio (free tier).
+  - `GEMINI_MODEL`: opsional, nama model Gemini; kosong = `gemini-3.8-flash`.
+  - `LEMONSQUEEZY_CHECKOUT_URL`: link checkout varian Pro $9/bulan (mode test dulu).
+  - `LEMONSQUEEZY_WEBHOOK_SECRET`: signing secret webhook Lemon Squeezy.
+  - `PRO_DAILY_CAP`: opsional, batas diam-diam per hari untuk user Pro; kosong = 200.
+  - Catatan: variabel `NEXT_PUBLIC_*` harus sudah ada saat build, bukan hanya saat runtime.
+- Migration (jalankan urut):
+  1. `supabase/migrations/20261219000000_listingspark_init.sql`: tabel profiles + daily_usage, RLS, fungsi consume_generation / refund_generation / usage_status, trigger buat profile saat user daftar.
+  2. `supabase/migrations/20261219010000_pro_daily_cap.sql`: mengganti consume_generation agar punya batas harian Pro (parameter `p_pro_limit`, bawaan 200).
+- Build Cloudflare: `npx opennextjs-cloudflare build` (lalu `npx opennextjs-cloudflare deploy`). Butuh wrangler.jsonc: `main: ".open-next/worker.js"`, `assets: { directory: ".open-next/assets", binding: "ASSETS" }`, `compatibility_flags: ["nodejs_compat", "global_fetch_strictly_public"]`, `compatibility_date` minimal `2024-09-23`. Saya sudah membuat `open-next.config.ts` versi minimum (`defineCloudflareConfig({})`) supaya build jalan; silakan ambil alih.
+- Supabase Auth: tambahkan `<NEXT_PUBLIC_SITE_URL>/auth/callback` dan `http://localhost:3000/auth/callback` ke Redirect URLs; Site URL = alamat situs.
+- Lemon Squeezy: webhook ke `<NEXT_PUBLIC_SITE_URL>/api/webhooks/lemonsqueezy`, event: subscription_created, subscription_updated, subscription_cancelled, subscription_expired (opsional: subscription_resumed, subscription_paused, subscription_unpaused).
+- Supabase lokal: saat saya cek, port 54321 tidak menyala. Kalau sudah jalan, jalankan kedua migration lalu tolong tes kuota dengan banyak permintaan bersamaan di Postgres asli.
+
+Permintaan ke GITHUB (Kathline):
+- Push branch `dev` setelah repo dibuat (belum ada remote).
+- Nama secret (nilai dari pemilik/Mercy): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `NEXT_PUBLIC_SITE_URL`, `GEMINI_API_KEY`, `GEMINI_MODEL` (opsional), `LEMONSQUEEZY_CHECKOUT_URL`, `LEMONSQUEEZY_WEBHOOK_SECRET`, `PRO_DAILY_CAP` (opsional). CI tes (`npm test`) tidak butuh secret apa pun.
+
+Teknis:
+- Branch: `dev`. Commit: 75453f5 (scaffold), eb69d53 (validasi, Gemini, SQL kuota, webhook + tes), 0b886b7 (UI awal, login, API routes), 110327c (field material, pesan kuota harian Gemini), ddf21e8 (batas harian Pro), 501546b (port desain + alur tanpa login), 026d3fb (Terms/Privacy), lalu commit HANDOFF ini.
+- Stack: Next.js 16 App Router + TypeScript, CSS biasa dari desain (Tailwind dihapus), @supabase/ssr, @google/genai, @opennextjs/cloudflare, Vitest, PGlite (tes SQL).
+- File utama:
+  - `src/lib/listing/validate.ts`, `produce.ts`: pembersihan judul/tag/deskripsi, retry, isi tag sampai 13.
+  - `src/lib/ai/gemini.ts`, `prompt.ts`: adapter Gemini; error 429 sementara → `ai_busy`, kuota per hari → `ai_quota`.
+  - `src/lib/usage/*`: kuota harian via RPC Postgres (Free 3, Pro cap `PRO_DAILY_CAP`/200 → kode `daily_cap`), refund saat AI gagal.
+  - `src/lib/billing/*`: verifikasi HMAC webhook, mapping status → plan, URL checkout dengan `checkout[custom][user_id]`.
+  - `src/components/Generator.tsx` (keadaan: example, signin, empty, loading, success, error-service, error-ai-quota, limit, daily-cap; catatan disimpan di localStorage `listingspark:notes` sebelum login), `src/components/SiteNav.tsx`, `src/app/globals.css` (dari styles.css desain).
+  - Halaman: `src/app/page.tsx`, `pricing`, `login`, `terms`, `privacy`; API: `api/generate`, `api/checkout`, `api/webhooks/lemonsqueezy`, `auth/callback`, `auth/signout`; `src/middleware.ts`.
+  - `supabase/migrations/*.sql`, `tests/*.test.ts` + `tests/fakes/*`.
+- Cara jalan: `npm install`, buat `.env` berisi env var di atas, `npm run dev` → http://localhost:3000.
+- Preview tanpa kunci (`npm run dev`): /, /pricing, /login, /terms, /privacy tampil (dicek: semua 200 dan dicek di browser). Bisa: lihat form, contoh hasil, salin contoh, lihat harga dan halaman legal; menekan "Write my listing" memunculkan kotak login dan catatan tetap tersimpan setelah reload. Tidak bisa: login, generate sungguhan, checkout (butuh kunci).
+- Cara tes: `npm test` (43 tes, tanpa kunci asli), `npm run lint` (tsc), `npm run build`.
+- Cek build Cloudflare tanpa wrangler: `npx opennextjs-cloudflare build --skipWranglerConfigCheck`.
+
+Next: QA

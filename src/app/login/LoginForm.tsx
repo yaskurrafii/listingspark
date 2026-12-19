@@ -7,40 +7,37 @@ export function LoginForm({ next }: { next: string }) {
   const [state, action, pending] = useActionState<LoginState, FormData>(sendMagicLink, { status: "idle" });
   if (state.status === "sent") {
     return (
-      <p role="status" className="rounded border border-line bg-white p-4 font-semibold text-good">
+      <p className="status-note" role="status">
         {state.message}
       </p>
     );
   }
+  const failed = state.status === "error";
   return (
-    <form action={action} className="space-y-4">
+    <form action={action} className="signin">
       <input type="hidden" name="next" value={next} />
-      <div>
-        <label htmlFor="email" className="font-semibold">
-          Email
-        </label>
+      <div className={`field${failed ? " field--error" : ""}`}>
+        <label htmlFor="email">Email</label>
         <input
+          className="input"
           id="email"
           name="email"
           type="email"
           required
           autoComplete="email"
           placeholder="you@example.com"
-          className="mt-1 w-full rounded border border-line bg-white px-3 py-3 text-base"
+          aria-invalid={failed || undefined}
+          aria-describedby={failed ? "email-error" : undefined}
         />
+        {failed && (
+          <p className="field-error" id="email-error" role="alert">
+            {state.message}
+          </p>
+        )}
       </div>
-      <button
-        type="submit"
-        disabled={pending}
-        className="min-h-12 w-full rounded bg-accent px-5 font-semibold text-white hover:bg-accent-dark disabled:opacity-60 sm:w-auto"
-      >
-        {pending ? "Sending…" : "Email me a sign-in link"}
+      <button className="btn btn-primary btn-lg btn-block" type="submit" disabled={pending}>
+        {pending ? "Sending..." : "Email me a sign-in link"}
       </button>
-      {state.status === "error" && (
-        <p role="alert" className="font-semibold text-accent-dark">
-          {state.message}
-        </p>
-      )}
     </form>
   );
 }

@@ -16,4 +16,9 @@ export const serverEnv = {
   geminiModel: () => clean(process.env.GEMINI_MODEL),
   lemonCheckoutUrl: () => clean(process.env.LEMONSQUEEZY_CHECKOUT_URL),
   lemonWebhookSecret: () => clean(process.env.LEMONSQUEEZY_WEBHOOK_SECRET),
+  /** Positive integer, or undefined to use the default (PRO_DAILY_CAP). */
+  proDailyCap: () => {
+    const n = Number(clean(process.env.PRO_DAILY_CAP));
+    return Number.isInteger(n) && n > 0 ? n : undefined;
+  },
 };
