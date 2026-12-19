@@ -1,5 +1,6 @@
 export type ProductInput = {
   product: string;
+  material?: string;
   details?: string;
   audience?: string;
   keywords?: string;

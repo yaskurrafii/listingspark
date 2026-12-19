@@ -6,7 +6,7 @@ export const TAG_COUNT = 13;
 export const TAG_MAX = 20;
 export const DESCRIPTION_MAX = 5000;
 
-const INPUT_LIMITS = { product: 200, details: 2000, audience: 200, keywords: 300 } as const;
+const INPUT_LIMITS = { product: 200, material: 200, details: 2000, audience: 200, keywords: 300 } as const;
 
 function collapse(s: string): string {
   return s.replace(/\s+/g, " ").trim();
@@ -143,6 +143,7 @@ export function parseProductInput(body: unknown): ProductInput {
   const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
   return {
     product: field(b.product, INPUT_LIMITS.product, "product", true)!,
+    material: field(b.material, INPUT_LIMITS.material, "material"),
     details: field(b.details, INPUT_LIMITS.details, "details"),
     audience: field(b.audience, INPUT_LIMITS.audience, "audience"),
     keywords: field(b.keywords, INPUT_LIMITS.keywords, "keywords"),

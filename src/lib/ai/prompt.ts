@@ -19,10 +19,12 @@ export const LISTING_JSON_SCHEMA = {
 export function buildPrompt(input: ProductInput, options?: GenerateOptions): string {
   const lines = [
     "You are an expert Etsy SEO copywriter. Write an Etsy listing in English for this product.",
+    "The seller may write short notes or imperfect English; understand them, but never copy spelling mistakes into the output.",
     "",
     `Product: ${input.product}`,
   ];
-  if (input.details) lines.push(`Details (materials, size, colors, personalization): ${input.details}`);
+  if (input.material) lines.push(`Material: ${input.material}`);
+  if (input.details) lines.push(`Details buyers ask about (size, color, care, personalization): ${input.details}`);
   if (input.audience) lines.push(`Target buyer / occasion: ${input.audience}`);
   if (input.keywords) lines.push(`Keywords the seller wants included: ${input.keywords}`);
   lines.push(
