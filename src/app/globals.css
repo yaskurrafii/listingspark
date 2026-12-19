@@ -1,0 +1,45 @@
+@import "tailwindcss";
+
+/*
+ * Draft without direction (designer prototype not available yet).
+ * Paper + ink + one terracotta accent: reads as a handmade-shop tool, not a tech dashboard.
+ * Dials: ENERGY 1 / RHYTHM 1 / MOTION 1.
+ */
+@theme {
+  --color-paper: #fbf8f3;
+  --color-ink: #1f1b16;
+  --color-muted: #5c544a;
+  --color-line: #ddd5c8;
+  --color-accent: #a63d1c;
+  --color-accent-dark: #842f14;
+  --color-good: #2f6b3a;
+  --color-warn-bg: #fdf1e7;
+  --font-display: Georgia, "Iowan Old Style", "Times New Roman", serif;
+}
+
+html {
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+
+a[href],
+button:not(:disabled),
+summary,
+label[for] {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
