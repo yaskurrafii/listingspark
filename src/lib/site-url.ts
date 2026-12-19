@@ -1,6 +1,5 @@
 import { publicEnv } from "@/lib/env";
 
-/** Absolute site origin: NEXT_PUBLIC_SITE_URL if set, else the request's own origin. */
 export function siteOrigin(requestUrl: string | URL | null, headers?: Headers): string {
   const configured = publicEnv.siteUrl();
   if (configured) return configured.replace(/\/+$/, "");
@@ -10,7 +9,43 @@ export function siteOrigin(requestUrl: string | URL | null, headers?: Headers): 
   return `${proto}://${host}`;
 }
 
-/** Only allow same-site relative redirects (prevents open redirects). */
+// Control characters (incl. tab/newline) and backslashes: browsers strip or normalise
+// these, which turns "/\evil.com" or "/\t/evil.com" into a protocol-relative URL.
+const UNSAFE_CHARS = /[\x00-\x1f\x7f\\]/;
+const PROBE_ORIGIN = "http://same-origin.invalid";
+
+function isSafePath(value: string): boolean {
+  return value.startsWith("/") && !value.startsWith("//") && !UNSAFE_CHARS.test(value);
+}
+
+/**
+ * Returns `next` only if it is a same-origin relative path, otherwise `fallback`.
+ * Rejects "//host", "/\host", schemes, control characters and their percent-encoded forms.
+ */
 export function safeNext(next: string | null | undefined, fallback = "/"): string {
-  return next && next.startsWith("/") && !next.startsWith("//") ? next : fallback;
+  if (typeof next !== "string" || next.length === 0 || next.length > 2048) return fallback;
+  if (!isSafePath(next)) return fallback;
+
+  // Check decoded forms too (a few rounds), in case a later step decodes the value again.
+  let decoded = next;
+  for (let round = 0; round < 3; round++) {
+    let nextRound: string;
+    try {
+      nextRound = decodeURIComponent(decoded);
+    } catch {
+      return fallback;
+    }
+    if (!isSafePath(nextRound)) return fallback;
+    if (nextRound === decoded) break;
+    decoded = nextRound;
+  }
+
+  let url: URL;
+  try {
+    url = new URL(next, PROBE_ORIGIN);
+  } catch {
+    return fallback;
+  }
+  if (url.origin !== PROBE_ORIGIN) return fallback;
+  return `${url.pathname}${url.search}${url.hash}`;
 }
