@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { UpgradeButton } from "@/components/UpgradeButton";
 import { createSupabaseAdminClient, getCurrentUser } from "@/lib/supabase/server";
 import { createSupabaseUsageStore } from "@/lib/usage/supabase-store";
 import type { Plan } from "@/lib/usage/types";
@@ -12,9 +13,9 @@ export const metadata: Metadata = {
 export default async function PricingPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; already?: string }>;
+  searchParams: Promise<{ already?: string; checkout?: string }>;
 }) {
-  const { error, already } = await searchParams;
+  const { already, checkout } = await searchParams;
   const user = await getCurrentUser();
   let plan: Plan | null = null;
   const admin = user ? createSupabaseAdminClient() : null;
@@ -78,17 +79,16 @@ export default async function PricingPage({
                 You are on Pro. There is no daily limit on your listings.
               </p>
             ) : (
-              <a className="btn btn-primary btn-block btn-lg" href="/api/checkout">
-                Upgrade to Pro for $9/month
-              </a>
+              <UpgradeButton className="btn btn-primary btn-block btn-lg">Upgrade to Pro for $9/month</UpgradeButton>
             )}
-            {error === "checkout_unavailable" && (
-              <p className="status-note status-note--error" role="alert">
-                Checkout is not available right now. Please try again later.
+            {checkout === "success" && !isPro && (
+              <p className="status-note" role="status">
+                Thank you, your payment went through. Pro turns on as soon as Paddle confirms it, usually within a
+                minute. Reload this page if it still shows the button.
               </p>
             )}
             <p className="fine">
-              Payment is handled by Lemon Squeezy. Prices may show in your local currency at checkout.
+              Payment is handled by Paddle. Prices may show in your local currency at checkout.
               {!user && !isPro && " You sign in with your email first, so Pro is added to your account."}
             </p>
           </article>
@@ -109,7 +109,7 @@ export default async function PricingPage({
           <details>
             <summary>Who takes my payment for Pro?</summary>
             <p>
-              Lemon Squeezy processes the payment and sends your receipt. ListingSpark does not see or store your card
+              Paddle processes the payment and sends your receipt. ListingSpark does not see or store your card
               number.
             </p>
           </details>

@@ -8,14 +8,18 @@ export const publicEnv = {
   supabaseUrl: () => clean(process.env.NEXT_PUBLIC_SUPABASE_URL),
   supabasePublishableKey: () => clean(process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY),
   siteUrl: () => clean(process.env.NEXT_PUBLIC_SITE_URL),
+  /** "production" only when set exactly; anything else uses the Paddle sandbox. */
+  paddleEnv: (): "sandbox" | "production" =>
+    clean(process.env.NEXT_PUBLIC_PADDLE_ENV) === "production" ? "production" : "sandbox",
+  paddleClientToken: () => clean(process.env.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN),
+  paddleProPriceId: () => clean(process.env.NEXT_PUBLIC_PADDLE_PRICE_ID_PRO),
 };
 
 export const serverEnv = {
   supabaseSecretKey: () => clean(process.env.SUPABASE_SECRET_KEY),
   geminiApiKey: () => clean(process.env.GEMINI_API_KEY),
   geminiModel: () => clean(process.env.GEMINI_MODEL),
-  lemonCheckoutUrl: () => clean(process.env.LEMONSQUEEZY_CHECKOUT_URL),
-  lemonWebhookSecret: () => clean(process.env.LEMONSQUEEZY_WEBHOOK_SECRET),
+  paddleWebhookSecret: () => clean(process.env.PADDLE_WEBHOOK_SECRET),
   /** Positive integer, or undefined to use the default (PRO_DAILY_CAP). */
   proDailyCap: () => {
     const n = Number(clean(process.env.PRO_DAILY_CAP));

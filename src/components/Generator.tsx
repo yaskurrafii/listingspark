@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { LoginForm } from "@/app/login/LoginForm";
+import { UpgradeButton } from "@/components/UpgradeButton";
 import type { Listing } from "@/lib/listing/types";
 import type { UsageResult } from "@/lib/usage/types";
 
@@ -531,9 +532,7 @@ export function Generator(props: { signedIn: boolean; initialUsage: UsageResult 
                 <li>$9 per month, cancel any time from your billing page</li>
               </ul>
               <div className="actions">
-                <a className="btn btn-primary" href="/api/checkout">
-                  Upgrade to Pro, $9/month
-                </a>
+                <UpgradeButton className="btn btn-primary">Upgrade to Pro, $9/month</UpgradeButton>
                 <Link className="btn btn-secondary" href="/pricing#compare">
                   Compare Free and Pro
                 </Link>

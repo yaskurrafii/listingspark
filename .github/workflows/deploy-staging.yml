@@ -3,7 +3,7 @@ name: Deploy staging
 # Push to `staging` (or run manually): CI checks, then Supabase migrations on the
 # staging project, then OpenNext build + deploy of the `listingspark-staging` Worker.
 # Uses scripts/db-push.mjs and scripts/deploy.mjs (see docs/DEPLOYMENT.md).
-# Runtime secrets (Gemini, Supabase secret key, Lemon Squeezy) live in Cloudflare
+# Runtime secrets (Gemini, Supabase secret key, Paddle webhook secret) live in Cloudflare
 # via `wrangler secret put --env staging`, not in GitHub.
 on:
   push:
@@ -27,7 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: staging
-    # Non-secret variables for every step. Secrets go only to the steps that use
+    # Non-secret variables for every step (NEXT_PUBLIC_* must be present at build
+    # time: Next.js inlines them). Secrets go only to the steps that use
     # them. Never add production-only names here (the list in assertNoProdAccess,
     # scripts/_env-guard.mjs): the staging scripts refuse to run if one exists.
     env:
@@ -36,6 +37,9 @@ jobs:
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
       NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
       NEXT_PUBLIC_APP_ENV: ${{ vars.NEXT_PUBLIC_APP_ENV }}
+      NEXT_PUBLIC_PADDLE_ENV: ${{ vars.NEXT_PUBLIC_PADDLE_ENV }}
+      NEXT_PUBLIC_PADDLE_CLIENT_TOKEN: ${{ vars.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN }}
+      NEXT_PUBLIC_PADDLE_PRICE_ID_PRO: ${{ vars.NEXT_PUBLIC_PADDLE_PRICE_ID_PRO }}
       NEXT_TELEMETRY_DISABLED: "1"
       WRANGLER_SEND_METRICS: "false"
     steps:
@@ -51,7 +55,8 @@ jobs:
           for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID SUPABASE_DB_URL; do
             [ -n "${!name}" ] || missing+=("secret $name")
           done
-          for name in SUPABASE_PROJECT_REF NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY NEXT_PUBLIC_SITE_URL NEXT_PUBLIC_APP_ENV; do
+          for name in SUPABASE_PROJECT_REF NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY NEXT_PUBLIC_SITE_URL NEXT_PUBLIC_APP_ENV \
+            NEXT_PUBLIC_PADDLE_ENV NEXT_PUBLIC_PADDLE_CLIENT_TOKEN NEXT_PUBLIC_PADDLE_PRICE_ID_PRO; do
             [ -n "${!name}" ] || missing+=("variable $name")
           done
           if [ ${#missing[@]} -gt 0 ]; then
@@ -65,6 +70,10 @@ jobs:
           fi
           if [ "$NEXT_PUBLIC_APP_ENV" != "staging" ]; then
             echo "::error title=Wrong environment::variable NEXT_PUBLIC_APP_ENV must be 'staging'"
+            exit 1
+          fi
+          if [ "$NEXT_PUBLIC_PADDLE_ENV" != "sandbox" ]; then
+            echo "::error title=Wrong Paddle environment::variable NEXT_PUBLIC_PADDLE_ENV must be 'sandbox' on staging"
             exit 1
           fi
           echo "All required staging secrets and variables are set."
