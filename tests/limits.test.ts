@@ -35,6 +35,17 @@ describe("daily limit (fake store)", () => {
     }
   });
 
+
+  it("stops a Pro user at the silent daily cap with a try-tomorrow message", async () => {
+    const usage = fakeUsageStore({ plans: { pro: "pro" }, proCap: 5 });
+    const ai = manyGood(6);
+    for (let i = 0; i < 5; i++) await generateForUser({ userId: "pro", input, usage, ai });
+    const err = await generateForUser({ userId: "pro", input, usage, ai }).catch((e) => e);
+    expect(err).toMatchObject({ code: "daily_cap", status: 429, message: MESSAGES.dailyCap });
+    expect(err.message).not.toMatch(/\b(5|200)\b/);
+    expect(ai.calls).toHaveLength(5);
+  });
+
   it("limits are per user", async () => {
     const usage = fakeUsageStore();
     const ai = manyGood(4);

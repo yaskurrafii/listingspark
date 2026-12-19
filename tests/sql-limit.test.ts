@@ -16,8 +16,8 @@ const DAY1 = "2026-12-19T10:00:00Z";
 let db: PGlite;
 
 type Row = { allowed: boolean; used_today: number; day_limit: number | null; user_plan: string };
-async function consume(user: string, now = DAY1): Promise<Row> {
-  const r = await db.query<Row>("select * from public.consume_generation($1, 3, $2)", [user, now]);
+async function consume(user: string, now = DAY1, proCap = 200): Promise<Row> {
+  const r = await db.query<Row>("select * from public.consume_generation($1, 3, $3, $2)", [user, now, proCap]);
   return r.rows[0];
 }
 
@@ -65,6 +65,21 @@ describe("consume_generation (real SQL on PGlite)", () => {
     }
   });
 
+  it("Pro has a silent daily cap (fair use) that resets the next UTC day", async () => {
+    // PRO already used 8 today in the test above; a cap of 10 allows 2 more.
+    expect((await consume(PRO, DAY1, 10)).allowed).toBe(true);
+    expect(await consume(PRO, DAY1, 10)).toEqual({ allowed: true, used_today: 10, day_limit: null, user_plan: "pro" });
+    expect(await consume(PRO, DAY1, 10)).toEqual({ allowed: false, used_today: 10, day_limit: null, user_plan: "pro" });
+    expect((await consume(PRO, "2026-12-20T00:00:01Z", 10)).allowed).toBe(true);
+  });
+
+  it("the old 3-argument consume_generation is gone (no ambiguous overload)", async () => {
+    const r = await db.query<{ n: number }>(
+      "select count(*)::int as n from pg_proc where proname = 'consume_generation'",
+    );
+    expect(r.rows[0].n).toBe(1);
+  });
+
   it("never exceeds the limit under many simultaneous calls", async () => {
     const results = await Promise.all(Array.from({ length: 10 }, () => consume(U2)));
     expect(results.filter((r) => r.allowed)).toHaveLength(3);
@@ -85,11 +100,11 @@ describe("consume_generation (real SQL on PGlite)", () => {
 
   it("end users (authenticated role) cannot call the quota functions", async () => {
     const r = await db.query<{ ok: boolean }>(
-      "select has_function_privilege('authenticated', 'public.consume_generation(uuid, integer, timestamptz)', 'execute') as ok",
+      "select has_function_privilege('authenticated', 'public.consume_generation(uuid, integer, integer, timestamptz)', 'execute') as ok",
     );
     expect(r.rows[0].ok).toBe(false);
     const s = await db.query<{ ok: boolean }>(
-      "select has_function_privilege('service_role', 'public.consume_generation(uuid, integer, timestamptz)', 'execute') as ok",
+      "select has_function_privilege('service_role', 'public.consume_generation(uuid, integer, integer, timestamptz)', 'execute') as ok",
     );
     expect(s.rows[0].ok).toBe(true);
   });

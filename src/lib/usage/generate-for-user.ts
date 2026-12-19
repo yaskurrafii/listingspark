@@ -15,6 +15,9 @@ export async function generateForUser(deps: {
   ai: ListingAI;
 }): Promise<{ listing: Listing; usage: UsageResult }> {
   const usage = await deps.usage.consume(deps.userId);
+  if (!usage.allowed && usage.plan === "pro") {
+    throw new AppError("daily_cap", MESSAGES.dailyCap);
+  }
   if (!usage.allowed) {
     throw new AppError("limit_reached", MESSAGES.limitReached(usage.dailyLimit ?? 0));
   }
