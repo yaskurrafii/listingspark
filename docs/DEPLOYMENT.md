@@ -70,6 +70,12 @@ Cloudflare Turnstile (optional CAPTCHA on `/login`): on only when both
 widget per environment (Cloudflare dashboard → Turnstile → Add site, hostname = that
 env's site URL). The login email limit (migration `20261219040000_login_rate_limit`)
 works without Turnstile; it hashes email/IP with `SUPABASE_SECRET_KEY`.
+
+`TRUSTED_PROXY_IP_HEADER` (server only, optional) is **not needed for staging or
+production**: on Cloudflare the app reads `cf-connecting-ip`. Set it only if the app
+runs behind a trusted proxy that overwrites that header, and never to
+`x-forwarded-for` on a directly exposed app (clients can spoof it). Unset off
+Cloudflare (e.g. dev), all requests share one 60/hour IP bucket.
 Staging must never list the prod URL and vice versa.
 
 ## 2. Local development
