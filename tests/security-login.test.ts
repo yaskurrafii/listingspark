@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   LOGIN_MESSAGES,
   clientIp,
+  isCloudflareWorkers,
+  limitEmailKey,
   hmacHex,
   requestMagicLink,
   type MagicLinkDeps,
@@ -24,8 +26,8 @@ const input = (over: Partial<MagicLinkInput> = {}): MagicLinkInput => ({
 });
 
 function deps(over: Partial<MagicLinkDeps> = {}) {
-  const sendOtp = vi.fn(async () => ({ error: null }));
-  const limiter = vi.fn(async (_emailHash: string, _ipHash: string | null) => "ok" as const);
+  const sendOtp = vi.fn(async (_email: string, _redirectTo: string) => ({ error: null }));
+  const limiter = vi.fn(async (_emailHash: string, _ipHash: string, _sharedIp: boolean) => "ok" as const);
   return {
     sendOtp,
     limiter,
@@ -57,10 +59,18 @@ describe("magic-link rate limit (audit #4)", () => {
     expect(sendOtp).not.toHaveBeenCalled();
   });
 
-  it("skips the IP part when the IP is unknown", async () => {
+  it("puts requests with an unknown IP in one shared bucket (audit v2 B4)", async () => {
     const { d, limiter } = deps();
     await requestMagicLink(input({ ip: null }), d);
-    expect(limiter.mock.calls[0][1]).toBeNull();
+    expect(limiter.mock.calls[0][1]).toBe(await hmacHex("test-secret", "ip:shared"));
+    expect(limiter.mock.calls[0][2]).toBe(true);
+  });
+
+  it("uses a per-IP bucket when the IP is known", async () => {
+    const { d, limiter } = deps();
+    await requestMagicLink(input(), d);
+    expect(limiter.mock.calls[0][1]).toBe(await hmacHex("test-secret", "ip:203.0.113.7"));
+    expect(limiter.mock.calls[0][2]).toBe(false);
   });
 
   it("fails open (and logs) if the limiter errors, e.g. migration not applied yet", async () => {
@@ -141,12 +151,62 @@ describe("Turnstile (audit #4)", () => {
   });
 });
 
-describe("clientIp", () => {
-  it("prefers cf-connecting-ip, then x-real-ip, then the first x-forwarded-for", () => {
-    expect(clientIp(new Headers({ "cf-connecting-ip": "1.1.1.1", "x-forwarded-for": "9.9.9.9" }))).toBe("1.1.1.1");
-    expect(clientIp(new Headers({ "x-real-ip": "2.2.2.2" }))).toBe("2.2.2.2");
-    expect(clientIp(new Headers({ "x-forwarded-for": " 3.3.3.3, 10.0.0.1" }))).toBe("3.3.3.3");
-    expect(clientIp(new Headers())).toBeNull();
+describe("clientIp (audit v2 B4)", () => {
+  const spoofed = { "cf-connecting-ip": "1.1.1.1", "x-real-ip": "2.2.2.2", "x-forwarded-for": "3.3.3.3, 10.0.0.9" };
+
+  it("ignores every forwarding header when no trusted source is configured", () => {
+    expect(clientIp(new Headers(spoofed), { onCloudflare: false })).toBeNull();
+    expect(clientIp(new Headers(spoofed), { onCloudflare: false, trustedHeader: null })).toBeNull();
+  });
+
+  it("on Cloudflare reads only cf-connecting-ip", () => {
+    expect(clientIp(new Headers(spoofed), { onCloudflare: true })).toBe("1.1.1.1");
+    expect(clientIp(new Headers({ "x-real-ip": "2.2.2.2" }), { onCloudflare: true })).toBeNull();
+  });
+
+  it("reads only the configured trusted proxy header", () => {
+    expect(clientIp(new Headers(spoofed), { onCloudflare: false, trustedHeader: "x-real-ip" })).toBe("2.2.2.2");
+    expect(clientIp(new Headers({ "x-forwarded-for": "9.9.9.9" }), { onCloudflare: false, trustedHeader: "x-real-ip" })).toBeNull();
+  });
+
+  it("takes the right-most x-forwarded-for entry (the one the trusted proxy added)", () => {
+    expect(clientIp(new Headers(spoofed), { onCloudflare: false, trustedHeader: "x-forwarded-for" })).toBe("10.0.0.9");
+  });
+
+  it("rejects values that are not IP-shaped", () => {
+    const src = { onCloudflare: false, trustedHeader: "x-real-ip" };
+    expect(clientIp(new Headers({ "x-real-ip": "evil<script>" }), src)).toBeNull();
+    expect(clientIp(new Headers({ "x-real-ip": "2001:db8::1" }), src)).toBe("2001:db8::1");
+  });
+
+  it("is not Cloudflare under Node", () => {
+    expect(isCloudflareWorkers()).toBe(false);
+  });
+});
+
+describe("limitEmailKey (audit v2 B3)", () => {
+  it.each([
+    ["Seller@Example.com", "seller@example.com"],
+    ["  seller+1@example.com ", "seller@example.com"],
+    ["seller+a+b@example.com", "seller@example.com"],
+    ["seller@example.com.", "seller@example.com"],
+    ["s.e.l.l.e.r+x@gmail.com", "seller@gmail.com"],
+    ["Seller@GoogleMail.com", "seller@gmail.com"],
+    ["s.eller@example.com", "s.eller@example.com"],
+    ["+only@example.com", "+only@example.com"],
+  ])("%s -> %s", (raw, key) => {
+    expect(limitEmailKey(raw)).toBe(key);
+  });
+
+  it("counts +tag variants against one address but sends to the address as typed", async () => {
+    const { d, sendOtp, limiter } = deps();
+    await requestMagicLink(input({ email: "seller+4@example.com" }), d);
+    await requestMagicLink(input({ email: "SELLER+5@example.com" }), d);
+    const keys = limiter.mock.calls.map((c) => c[0]);
+    expect(keys[0]).toBe(keys[1]);
+    expect(keys[0]).toBe(await hmacHex("test-secret", "email:seller@example.com"));
+    expect(sendOtp.mock.calls[0][0]).toBe("seller+4@example.com");
+    expect(sendOtp.mock.calls[1][0]).toBe("SELLER+5@example.com");
   });
 });
 

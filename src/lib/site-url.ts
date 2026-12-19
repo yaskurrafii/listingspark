@@ -23,39 +23,55 @@ export function siteOrigin(
 // these, which turns "/\evil.com" or "/\t/evil.com" into a protocol-relative URL.
 const UNSAFE_CHARS = /[\x00-\x1f\x7f\\]/;
 const PROBE_ORIGIN = "http://same-origin.invalid";
+const DECODE_ROUNDS = 3;
 
-function isSafePath(value: string): boolean {
-  return value.startsWith("/") && !value.startsWith("//") && !UNSAFE_CHARS.test(value);
+/**
+ * Parses one candidate the way a browser would and returns the normalised
+ * path+query+hash, or null if it could leave our origin. The check runs on the
+ * parsed result, because dot segments ("/..//evil", "/%2e%2e//evil") only turn
+ * into "//evil" after normalisation.
+ */
+function sameOriginPath(candidate: string): string | null {
+  if (!candidate.startsWith("/") || candidate.startsWith("//") || UNSAFE_CHARS.test(candidate)) return null;
+  let url: URL;
+  try {
+    url = new URL(candidate, PROBE_ORIGIN);
+  } catch {
+    return null;
+  }
+  if (url.origin !== PROBE_ORIGIN) return null;
+  if (url.pathname.startsWith("//") || url.pathname.startsWith("/\\")) return null;
+  const out = `${url.pathname}${url.search}${url.hash}`;
+  if (out.startsWith("//") || UNSAFE_CHARS.test(out)) return null;
+  return out;
 }
 
 /**
  * Returns `next` only if it is a same-origin relative path, otherwise `fallback`.
- * Rejects "//host", "/\host", schemes, control characters and their percent-encoded forms.
+ * The raw value and up to three percent-decoded forms must all stay on our origin
+ * (after URL normalisation), in case a later step decodes the value again.
+ * The return value is rebuilt from the parsed URL, never the raw input.
  */
 export function safeNext(next: string | null | undefined, fallback = "/"): string {
   if (typeof next !== "string" || next.length === 0 || next.length > 2048) return fallback;
-  if (!isSafePath(next)) return fallback;
 
-  // Check decoded forms too (a few rounds), in case a later step decodes the value again.
+  const result = sameOriginPath(next);
+  if (result === null) return fallback;
+
   let decoded = next;
-  for (let round = 0; round < 3; round++) {
+  for (let round = 0; round < DECODE_ROUNDS; round++) {
     let nextRound: string;
     try {
       nextRound = decodeURIComponent(decoded);
     } catch {
       return fallback;
     }
-    if (!isSafePath(nextRound)) return fallback;
     if (nextRound === decoded) break;
+    if (sameOriginPath(nextRound) === null) return fallback;
     decoded = nextRound;
   }
 
-  let url: URL;
-  try {
-    url = new URL(next, PROBE_ORIGIN);
-  } catch {
-    return fallback;
-  }
-  if (url.origin !== PROBE_ORIGIN) return fallback;
-  return `${url.pathname}${url.search}${url.hash}`;
+  // The output itself must be stable: parsing it again gives the same safe path.
+  if (sameOriginPath(result) !== result) return fallback;
+  return result;
 }

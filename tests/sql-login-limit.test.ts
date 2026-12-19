@@ -70,6 +70,24 @@ describe("consume_login_attempt (audit #4, real SQL)", () => {
     expect(await attempt(E2, IP2, plus(81))).toBe("ok");
   });
 
+  it("honours a larger p_ip_limit for the shared unknown-IP bucket (audit v2 B4)", async () => {
+    const shared = "9".repeat(64);
+    const at = "2026-12-20T10:00:00Z";
+    for (let i = 0; i < 60; i++) {
+      const email = (1000 + i).toString(16).padStart(64, "0");
+      const r = await db.query<{ r: string }>(
+        "select public.consume_login_attempt($1, $2, p_ip_limit => 60, p_now => $3::timestamptz) as r",
+        [email, shared, at],
+      );
+      expect(r.rows[0].r).toBe("ok");
+    }
+    const r = await db.query<{ r: string }>(
+      "select public.consume_login_attempt($1, $2, p_ip_limit => 60, p_now => $3::timestamptz) as r",
+      ["d".repeat(64), shared, at],
+    );
+    expect(r.rows[0].r).toBe("ip");
+  });
+
   it("works without an IP (email limit only)", async () => {
     const e = "c".repeat(64);
     expect(await attempt(e, null)).toBe("ok");
