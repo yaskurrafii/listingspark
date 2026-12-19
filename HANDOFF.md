@@ -1,3 +1,15 @@
+## [CODER] 2026-12-19 security fix v5 (E2)
+
+Selesai (audit v5 dari Lambang, `security/REPORT-v5.md` di commit f1814c0, yang mengecek 04cf2cd):
+
+| # | Temuan v5 | Status | Apa yang berubah untuk user / sistem |
+|---|---|---|---|
+| E2 | Penebakan akun lewat pesan saat batas penuh | Fixed | Saat kuota bersama atau batas global penuh, alamat baru sekarang mendapat jawaban yang sama dengan akun lama: "Check … for your sign-in link". Email tidak dikirim dan akun tidak dibuat (Supabase menolak `shouldCreateUser: false`). Kedua jalur melakukan satu panggilan Supabase yang sama, jadi waktunya juga mirip. Server tetap menulis log (paling banyak sekali per menit). Batas per email untuk alamat itu sendiri tetap menjawab "Too many", untuk alamat baru maupun lama. |
+
+Catatan: alamat baru yang ditolak di mode ini melihat "Check your email" tapi tidak menerima email. Setelah jendela 1 jam lewat, mereka bisa mencoba lagi. E1 dan catatan lain di v5 tidak disentuh di tugas ini.
+
+Tes: 228 lulus.
+
 ## [CODER] 2026-12-19 security fix v4 (D1)
 
 Selesai (audit v4 dari Lambang, `security/REPORT-v4.md` di commit 8db2b33, yang mengecek 7948265):

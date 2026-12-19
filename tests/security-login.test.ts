@@ -300,15 +300,34 @@ describe("no overall limit without IP and Turnstile (audit v4 D1)", () => {
       expect(sendOtp).not.toHaveBeenCalled();
     });
 
-    it("with Turnstile off, a new address is refused but an existing account still signs in", async () => {
+    it("with Turnstile off, a new address gets no email but the same reply as an existing account (audit v5 E2)", async () => {
+      const log = vi.fn();
       const sendOtp = supabaseLike(["seller@example.com"]);
-      const { d } = deps({ limiter: async (_e, ip) => shared(ip), sendOtp });
-      expect((await requestMagicLink(input({ ip: null }), d)).status).toBe("sent");
-      expect(await requestMagicLink(input({ ip: null, email: "new@example.com" }), d)).toEqual({
-        status: "error",
-        message: LOGIN_MESSAGES.tooMany,
-      });
+      const { d } = deps({ limiter: async (_e, ip) => shared(ip), sendOtp, log });
+      const known = await requestMagicLink(input({ ip: null }), d);
+      const fresh = await requestMagicLink(input({ ip: null, email: "new@example.com" }), d);
+      expect(known).toEqual({ status: "sent", message: "Check Seller@Example.com for your sign-in link. It may take a minute." });
+      expect(fresh).toEqual({ status: "sent", message: "Check new@example.com for your sign-in link. It may take a minute." });
+      // Same work on both paths: one Supabase call each, with sign-ups off, so nothing is created.
       expect(sendOtp.mock.calls.map((c) => c[2])).toEqual([false, false]);
+      expect(await sendOtp.mock.results[1].value).toEqual({ error: { status: 422, message: "Signups not allowed for otp" } });
+      expect(log.mock.calls.some(([m]) => String(m).includes("login email not sent: new address while sign-ups are paused"))).toBe(true);
+    });
+
+    it("while capped, the per-email limit for that address still says too many (both kinds of address)", async () => {
+      const sendOtp = supabaseLike(["seller@example.com"]);
+      const limiter = vi.fn(async (_e: string, ip: string | null, _s: boolean) => (ip ? "ip" : "email") as "ip" | "email");
+      const { d } = deps({ limiter, sendOtp });
+      for (const email of ["seller@example.com", "new@example.com"]) {
+        expect(await requestMagicLink(input({ ip: null, email }), d)).toEqual({ status: "error", message: LOGIN_MESSAGES.tooMany });
+      }
+      expect(sendOtp).not.toHaveBeenCalled();
+    });
+
+    it("while capped, other Supabase errors are still reported", async () => {
+      const sendOtp = vi.fn(async () => ({ error: { status: 500, message: "smtp down" } }));
+      const { d } = deps({ limiter: async (_e, ip) => shared(ip), sendOtp });
+      expect(await requestMagicLink(input({ ip: null }), d)).toEqual({ status: "error", message: LOGIN_MESSAGES.sendFailed });
     });
 
     it("logs the full bucket at most once a minute", async () => {
@@ -341,8 +360,10 @@ describe("no overall limit without IP and Turnstile (audit v4 D1)", () => {
       expect(log.mock.calls.filter(([m]) => String(m).includes("global login cap at 80%"))).toHaveLength(1);
       expect(log.mock.calls.some(([m]) => String(m).includes("global login cap reached"))).toBe(false);
 
-      // Over the cap: a new address is refused, an existing account is not.
-      expect((await requestMagicLink(input({ email: "u9@example.com", ip: "10.0.0.9" }), d)).message).toBe(LOGIN_MESSAGES.tooMany);
+      // Over the cap: a new address gets no email but the same reply as an existing account (E2).
+      const n = sendOtp.mock.calls.length;
+      expect((await requestMagicLink(input({ email: "u9@example.com", ip: "10.0.0.9" }), d)).status).toBe("sent");
+      expect(await sendOtp.mock.results[n].value).toEqual({ error: { status: 422, message: "Signups not allowed for otp" } });
       expect((await requestMagicLink(input({ ip: "10.0.0.8" }), d)).status).toBe("sent");
       expect(log.mock.calls.some(([m]) => String(m).includes("global login cap reached (5 per hour)"))).toBe(true);
     });
