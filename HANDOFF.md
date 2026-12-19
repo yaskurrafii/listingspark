@@ -52,9 +52,19 @@ Belum:
 - File wrangler (konfigurasi Cloudflare) tidak saya buat karena itu bagian Mercy. Build Cloudflare saat ini hanya jalan dengan tambahan `--skipWranglerConfigCheck`.
 
 Cek SELESAI JIKA:
-- [ ] generate menghasilkan judul, 13 tag, dan deskripsi. Cara cek: isi `.env`, jalankan `npm run dev`, buka http://localhost:3000, isi "What are you selling?", tekan "Write my listing", login lewat email, lalu tekan lagi. Harus keluar judul, 13 tag, dan deskripsi. (Lulus dengan AI palsu di tes; belum dengan Gemini asli. Butuh GEMINI_API_KEY dan project Supabase.)
-- [ ] percobaan ke-4 dalam sehari muncul pesan "limit habis". Cara cek: dengan akun Free, generate 4 kali. Yang ke-4 harus muncul "Daily limit reached (3/3). Upgrade to Pro for unlimited." dan tombol upgrade. (Lulus di tes dengan data palsu dan SQL asli di PGlite; belum di Supabase asli.)
-- [ ] pembayaran test Paddle (sandbox) bikin user jadi Pro. Lihat "Cara tes dengan akun sandbox Paddle" di bawah. (Tanda tangan webhook dan perubahan Free/Pro lulus di tes palsu; belum dengan akun sandbox Paddle asli.)
+- Status cek dengan layanan asli (2026-12-19): ketiganya BELUM bisa dicoba, karena isi `.env.local` belum benar (lihat "Masalah di .env.local" di bawah daftar ini). Tidak ada kode yang diubah.
+- [ ] generate menghasilkan judul, 13 tag, dan deskripsi. Cara cek: isi `.env`, jalankan `npm run dev`, buka http://localhost:3000, isi "What are you selling?", tekan "Write my listing", login lewat email, lalu tekan lagi. Harus keluar judul, 13 tag, dan deskripsi. (Lulus dengan AI palsu di tes; belum dengan Gemini asli. Butuh GEMINI_API_KEY dan project Supabase.) TERHALANG: key Gemini yang baru tetap ditolak Google dengan HTTP 402 "prepayment credits are depleted" (dicoba 2 kali lewat kode generate aplikasi). Selain itu Supabase di `.env.local` menunjuk ke project online, bukan Supabase lokal Mercy.
+- [ ] percobaan ke-4 dalam sehari muncul pesan "limit habis". Cara cek: dengan akun Free, generate 4 kali. Yang ke-4 harus muncul "Daily limit reached (3/3). Upgrade to Pro for unlimited." dan tombol upgrade. (Lulus di tes dengan data palsu dan SQL asli di PGlite; belum di Supabase asli.) TERHALANG: butuh login dan database. Supabase di `.env.local` menunjuk ke project online (*.supabase.co), jadi bagian Supabase saya hentikan sesuai instruksi (migration di sana tugas DevOps).
+- [ ] pembayaran test Paddle (sandbox) bikin user jadi Pro. Lihat "Cara tes dengan akun sandbox Paddle" di bawah. (Tanda tangan webhook dan perubahan Free/Pro lulus di tes palsu; belum dengan akun sandbox Paddle asli.) TERHALANG: `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN` berisi API key rahasia (`pdl_sdbx_...`), bukan client token `test_...`, dan `NEXT_PUBLIC_PADDLE_PRICE_ID_PRO` berisi id produk (`pro_...`), bukan id harga (`pri_...`). Checkout tidak bisa dibuka dengan nilai itu. Butuh juga login (Supabase).
+
+Masalah di .env.local (hanya nama, tanpa nilai; pemilik yang memperbaiki):
+- `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN` berisi API key rahasia Paddle sandbox (`pdl_sdbx_...`). Semua `NEXT_PUBLIC_*` dikirim ke browser, dan dev server port 3000 sempat memasukkannya ke file JavaScript yang bisa diunduh lewat tunnel Mercy. Saya sudah mematikan server itu, menghapus cache `.next/dev`, dan menyalakan ulang dengan nilai ini dikosongkan. Key itu harus DIGANTI (rotate) di dashboard Paddle sandbox. Isi yang benar: client-side token `test_...` (Developer tools → Authentication → Client-side tokens).
+- `NEXT_PUBLIC_PADDLE_PRICE_ID_PRO` berisi id produk (`pro_...`). Isi yang benar: id harga `pri_...` dari harga $9/bulan.
+- `NEXT_PUBLIC_SUPABASE_URL` menunjuk ke project Supabase online. Untuk tes lokal isi `http://127.0.0.1:54321` dengan key Supabase lokal Mercy. Kalau memang mau pakai project online, DevOps harus menjalankan keempat migration di sana dulu.
+- `GEMINI_API_KEY`: key baru tetap HTTP 402 (kredit prepayment habis). Perlu key dari project AI Studio yang benar-benar free tier, atau isi kredit.
+- `GEMINI_MODEL` tidak ada (boleh, bawaan `gemini-3.5-flash-lite`).
+- `SUPABASE_API_KEY` nama lama yang tidak dibaca kode; boleh dihapus.
+- `PADDLE_WEBHOOK_SECRET` ada. Belum bisa dibuktikan dengan webhook Paddle asli karena checkout belum bisa jalan.
 
 Cara tes dengan akun sandbox Paddle (uang tidak sungguhan):
 1. Pemilik membuat akun sandbox Paddle. Akun sandbox terpisah dari akun asli. Daftarnya lewat halaman sandbox di developer.paddle.com.
