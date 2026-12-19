@@ -1,6 +1,10 @@
 ## [CODER] 2026-12-19
 
 Selesai:
+- Perbaikan kecil dari tes ulang QA (Shafira):
+  1. Halaman /pricing?checkout=success tidak lagi menampilkan "Thank you" hanya karena alamatnya diketik. Ucapan terima kasih muncul hanya kalau plan user di database memang sudah Pro. Kalau user login tapi belum Pro, muncul "Confirming your payment…" dan halaman mengecek ulang 5 kali (tiap 3 detik), karena webhook Paddle bisa telat beberapa detik. Kalau masih belum Pro: "Payment not confirmed yet. Refresh in a minute or contact us." Pengunjung yang belum login tidak melihat pesan apa pun.
+  2. Ada ikon tab browser (favicon): label gantung dengan lubang kuning marigold, sama seperti logo di menu atas (`src/app/icon.svg`). Catatan: Next.js melayaninya di /icon.svg lewat tag `<link rel="icon">`; /favicon.ico sendiri tetap 404, tapi browser memakai tag tersebut.
+  - Tes: `tests/checkout-notice.test.ts`. Kasus "login tapi belum Pro" belum dicoba di browser karena Supabase lokal belum tersambung ke port 3000; yang sudah dicek di port 3000: tanpa login tidak ada pesan, ikon tampil.
 - Perbaikan 5 bug dari QA (apa yang dirasakan user):
   1. Internet putus saat menekan "Email me a sign-in link": halaman tidak lagi kosong. Muncul pesan di bawah form ("We could not reach ListingSpark. Check your internet connection and try again."), email yang sudah diketik tetap ada, dan tinggal tekan lagi setelah internet kembali.
   2. Refresh saat atau sesudah generate: hasil terakhir disimpan di server. Setelah reload, user yang login langsung melihat "Your last result" berisi judul, tag, dan deskripsi terakhirnya. Jatah tetap terpakai (tidak dikembalikan) dan aturan kuota tidak diubah. Butuh migration baru (lihat Permintaan ke DEVOPS). Sebelum migration dijalankan, fitur ini diam saja dan halaman tetap normal.
@@ -40,7 +44,7 @@ Selesai:
 - Kalau Gemini sibuk (error 429 sementara), user melihat "Our AI is busy, try again in a few minutes." Kalau kuota harian Gemini habis untuk semua user, user melihat pesan terpisah "out of AI capacity for today, come back after 00:00 UTC" (sesuai desain).
 - Kalau kredit/billing Gemini habis (HTTP 402, "prepayment credits are depleted", seperti key pemilik sekarang), user melihat "Our AI isn't set up yet. Please try again later." dan bukan "AI busy", karena menunggu tidak akan memperbaikinya. Pemilik perlu isi kredit di AI Studio.
 - Field baru "Material" (opsional) sesuai desain, ikut dikirim ke AI.
-- 66 tes otomatis lulus. `npm run build` lulus.
+- 71 tes otomatis lulus. `npm run build` lulus.
 - Bug 1, 2, 3, 5 dan webhook 401/500 sudah dicoba di dev server port 3000 (browser + curl). Bug 4 baru lulus di tes (tes kode + tes SQL di PGlite), belum di port 3000: tabel `last_results` belum ada di Supabase lokal, dan server port 3000 tampaknya tidak punya `SUPABASE_SECRET_KEY`, jadi generate tidak bisa jalan di sana.
 - Preview lokal sedang jalan di http://localhost:3000 (tanpa kunci API).
 
@@ -133,7 +137,7 @@ Teknis:
 - Cara jalan: `npm install`, buat `.env` berisi env var di atas, `npm run dev` → http://localhost:3000.
 - Preview tanpa kunci (`npm run dev`): /, /pricing, /login, /terms, /privacy tampil (dicek: semua 200 dan dicek di browser). Bisa: lihat form, contoh hasil, salin contoh, lihat harga dan halaman legal; menekan "Write my listing" memunculkan kotak login dan catatan tetap tersimpan setelah reload. Tidak bisa: login, generate sungguhan, checkout (butuh kunci).
 - Perbaikan QA: `src/lib/fetch-result.ts` (bedakan internet putus vs error server), `src/app/login/LoginForm.tsx`, `src/app/not-found.tsx`, `src/lib/listing/last-result.ts` + `generate-for-user.ts` (simpan hasil terakhir, best-effort), `src/lib/billing/webhook.ts` (urutan status 401/500/400). Tes: `tests/qa-fixes.test.ts`, `tests/billing.test.ts`, `tests/sql-limit.test.ts`.
-- Cara tes: `npm test` (66 tes, tanpa kunci asli), `npm run lint` (tsc), `npm run build`.
+- Cara tes: `npm test` (71 tes, tanpa kunci asli), `npm run lint` (tsc), `npm run build`.
 - Cek build Cloudflare tanpa wrangler: `npx opennextjs-cloudflare build --skipWranglerConfigCheck`.
 
 Next: QA
