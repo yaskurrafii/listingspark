@@ -39,3 +39,19 @@ describe("favicon", () => {
     expect(svg).toContain("#22201C");
   });
 });
+
+describe("Pro status on /pricing (audit #9)", () => {
+  it("is shown only for a plan the server read as pro", async () => {
+    const { showsProStatus } = await import("@/lib/billing/checkout-notice");
+    expect(showsProStatus("pro")).toBe(true);
+    expect(showsProStatus("free")).toBe(false);
+    expect(showsProStatus(null)).toBe(false);
+  });
+
+  it("no longer reads ?already= from the URL", () => {
+    const page = readFileSync("src/app/pricing/page.tsx", "utf8");
+    const button = readFileSync("src/components/UpgradeButton.tsx", "utf8");
+    expect(page).not.toMatch(/already/);
+    expect(button).not.toContain("already=pro");
+  });
+});

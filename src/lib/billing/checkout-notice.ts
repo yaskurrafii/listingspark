@@ -6,6 +6,14 @@ import type { Plan } from "@/lib/usage/types";
  */
 export type CheckoutNotice = "none" | "thanks" | "confirming";
 
+/**
+ * Whether /pricing shows the "you are on Pro" state. Only the plan stored in the database
+ * counts; nothing in the URL (such as the old ?already=pro) can turn it on.
+ */
+export function showsProStatus(plan: Plan | null): boolean {
+  return plan === "pro";
+}
+
 export function checkoutNotice(opts: { checkout?: string; signedIn: boolean; plan: Plan | null }): CheckoutNotice {
   if (opts.checkout !== "success" || !opts.signedIn) return "none";
   return opts.plan === "pro" ? "thanks" : "confirming";

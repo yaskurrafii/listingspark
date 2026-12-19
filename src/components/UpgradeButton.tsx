@@ -21,7 +21,8 @@ export function UpgradeButton({ className, children }: { className: string; chil
         return;
       }
       if (info.code === "already_pro") {
-        window.location.assign("/pricing?already=pro");
+        // Reload: the server reads the plan from the database and shows the Pro state.
+        window.location.assign("/pricing");
         return;
       }
       if (!checkoutReady()) throw new Error("checkout not configured");

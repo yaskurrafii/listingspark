@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { UpgradeButton } from "@/components/UpgradeButton";
 import { CheckoutConfirm } from "@/components/CheckoutConfirm";
-import { THANKS_MESSAGE, checkoutNotice } from "@/lib/billing/checkout-notice";
+import { THANKS_MESSAGE, checkoutNotice, showsProStatus } from "@/lib/billing/checkout-notice";
 import { createSupabaseAdminClient, getCurrentUser } from "@/lib/supabase/server";
 import { createSupabaseUsageStore } from "@/lib/usage/supabase-store";
 import type { Plan } from "@/lib/usage/types";
@@ -15,9 +15,9 @@ export const metadata: Metadata = {
 export default async function PricingPage({
   searchParams,
 }: {
-  searchParams: Promise<{ already?: string; checkout?: string }>;
+  searchParams: Promise<{ checkout?: string }>;
 }) {
-  const { already, checkout } = await searchParams;
+  const { checkout } = await searchParams;
   const user = await getCurrentUser();
   let plan: Plan | null = null;
   const admin = user ? createSupabaseAdminClient() : null;
@@ -28,7 +28,7 @@ export default async function PricingPage({
       plan = null;
     }
   }
-  const isPro = plan === "pro" || already === "pro";
+  const isPro = showsProStatus(plan);
   const notice = checkoutNotice({ checkout, signedIn: Boolean(user), plan });
 
   return (
