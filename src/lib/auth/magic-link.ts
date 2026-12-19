@@ -193,14 +193,27 @@ export async function requestMagicLink(input: MagicLinkInput, deps: MagicLinkDep
   }
 
   const redirectTo = `${input.origin}/auth/callback?next=${encodeURIComponent(input.next)}`;
+  // Both kinds of address take the same path here (one Supabase call), so the answer and the
+  // timing do not reveal whether an account exists.
   const { error } = await deps.sendOtp(email, redirectTo, createUser);
-  // New address while sign-ups are paused: same answer as a limit, so it waits out the window.
-  if (error && !createUser) return { status: "error", message: LOGIN_MESSAGES.tooMany };
+  const sent: LoginState = { status: "sent", message: `Check ${email} for your sign-in link. It may take a minute.` };
+  if (error && !createUser && isSignupRefused(error)) {
+    // New address while sign-ups are paused (shared or global cap full): no email is sent, but
+    // the reply matches a real send so it cannot be used to test which addresses have an
+    // account (audit v5 E2).
+    logThrottled(deps.log, "signup-paused", "login email not sent: new address while sign-ups are paused (cap full)");
+    return sent;
+  }
   if (error) {
     const busy = error.status === 429 || /rate limit/i.test(error.message);
     return { status: "error", message: busy ? LOGIN_MESSAGES.tooMany : LOGIN_MESSAGES.sendFailed };
   }
-  return { status: "sent", message: `Check ${email} for your sign-in link. It may take a minute.` };
+  return sent;
+}
+
+/** Supabase's answer to shouldCreateUser: false for an address with no account. */
+function isSignupRefused(error: { status?: number; message: string }): boolean {
+  return error.status === 422 || /signups? not allowed/i.test(error.message);
 }
 
 export type IpSource = {

@@ -131,7 +131,8 @@ describe("consume_login_attempt (audit #4, real SQL)", () => {
       expect((await send(`attacker${i}@example.com`)).status).toBe("sent");
     }
     for (let i = SHARED_IP_LIMIT; i < SHARED_IP_LIMIT + 25; i++) {
-      expect(await send(`attacker${i}@example.com`)).toEqual({ status: "error", message: LOGIN_MESSAGES.tooMany });
+      // Same neutral reply as a real send, but no email and no account (audit v5 E2).
+      expect((await send(`attacker${i}@example.com`)).status).toBe("sent");
     }
     expect(sent).toHaveLength(SHARED_IP_LIMIT);
     expect(logs.some((m) => m.includes("shared login bucket is full"))).toBe(true);
