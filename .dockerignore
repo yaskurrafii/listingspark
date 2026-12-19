@@ -1,0 +1,29 @@
+.git
+.gitignore
+node_modules
+.next
+.open-next
+.wrangler
+out
+coverage
+*.log
+.omc
+.vercel
+
+# never send secrets into the build context
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+
+# local Supabase state
+supabase/.branches
+supabase/.temp
+
+# infra files not needed inside the image
+Dockerfile
+.dockerignore
+docker-compose*.yml
+docs
+HANDOFF.md

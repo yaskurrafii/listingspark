@@ -1,0 +1,70 @@
+// Cloudflare Workers config for ListingSpark (Next.js via @opennextjs/cloudflare).
+//
+// Environments:
+//   (top level)      -> local preview only (`npm run preview`). Worker name
+//                       "listingspark-local" so a bare `wrangler deploy` can never
+//                       overwrite production.
+//   env.staging      -> worker "listingspark-staging" (listingspark-staging.<acct>.workers.dev)
+//   env.production   -> worker "listingspark"         (listingspark.<acct>.workers.dev)
+//
+// Secrets are NEVER stored here. Set them per environment:
+//   npx wrangler secret put SUPABASE_SECRET_KEY         --env staging
+//   npx wrangler secret put GEMINI_API_KEY            --env staging
+//   npx wrangler secret put PADDLE_WEBHOOK_SECRET       --env staging
+//   npx wrangler secret put TURNSTILE_SECRET_KEY        --env staging   (optional)
+//   (NEXT_PUBLIC_PADDLE_* / NEXT_PUBLIC_TURNSTILE_SITE_KEY / NEXT_PUBLIC_SITE_URL are
+//   build-time values, not Worker secrets.)
+//   (repeat with --env production)
+// For local `npm run preview`, put dev values in .dev.vars (gitignored).
+//
+// TRUSTED_PROXY_IP_HEADER is a plain var (not a secret), fixed to
+// "cf-connecting-ip" on staging and production as a backup for the app's IP
+// lookup. Cloudflare sets that header itself; clients cannot spoof it.
+// scripts/deploy.mjs refuses to deploy if it is missing or has any other value.
+//
+// Note: `vars` and `services` are NOT inherited by named environments in
+// wrangler, so each env repeats them.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "listingspark-local",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "services": [
+    { "binding": "WORKER_SELF_REFERENCE", "service": "listingspark-local" }
+  ],
+  "vars": {
+    "APP_ENV": "development"
+  },
+
+  "env": {
+    "staging": {
+      "name": "listingspark-staging",
+      "workers_dev": true,
+      "services": [
+        { "binding": "WORKER_SELF_REFERENCE", "service": "listingspark-staging" }
+      ],
+      "vars": {
+        "APP_ENV": "staging",
+        "TRUSTED_PROXY_IP_HEADER": "cf-connecting-ip"
+      }
+    },
+    "production": {
+      "name": "listingspark",
+      "workers_dev": true,
+      "services": [
+        { "binding": "WORKER_SELF_REFERENCE", "service": "listingspark" }
+      ],
+      "vars": {
+        "APP_ENV": "production",
+        "TRUSTED_PROXY_IP_HEADER": "cf-connecting-ip"
+      }
+    }
+  }
+}
