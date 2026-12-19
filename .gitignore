@@ -1,0 +1,23 @@
+# deps
+node_modules/
+
+# next / opennext / cloudflare build output
+.next/
+out/
+.open-next/
+.wrangler/
+next-env.d.ts
+*.tsbuildinfo
+
+# secrets: never commit
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+
+# local tooling state
+.omc/
+.vercel/
+coverage/
+*.log
