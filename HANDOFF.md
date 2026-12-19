@@ -1,3 +1,25 @@
+## [CODER] 2026-12-19 security fix v4 (D1)
+
+Selesai (audit v4 dari Lambang, `security/REPORT-v4.md` di commit 8db2b33, yang mengecek 7948265):
+
+| # | Temuan v4 | Status | Apa yang berubah untuk user / sistem |
+|---|---|---|---|
+| D1 (a) | Tanpa IP asli dan tanpa Turnstile tidak ada batas total | Fixed | Di production (`NODE_ENV=production`) dan **bukan** di Cloudflare Workers, kalau IP pengunjung tidak diketahui dan Turnstile mati, email login ditolak dengan pesan "Sign-in is not set up yet on this server" dan server menulis log yang menyebut `TRUSTED_PROXY_IP_HEADER` atau kunci Turnstile. Kalau IP diketahui, atau Turnstile hidup, login jalan seperti biasa. |
+| D1 (b) | Kuota bersama penuh | Fixed | Turnstile hidup: tetap dicek di setiap permintaan, lalu batas per email. Turnstile mati (hanya dev/lokal): alamat baru tidak dikirimi email sampai jendela 1 jam lewat ("Too many"), tapi akun yang sudah ada tetap bisa login (`shouldCreateUser: false`) dengan batas per email. |
+| D1 (c) | Batas total | Fixed | Batas global untuk semua email login: default 500 per jam, bisa diubah lewat env `LOGIN_GLOBAL_LIMIT_PER_HOUR`. Peringatan di log saat mencapai 80%. Setelah penuh, hanya akun yang sudah ada yang dikirimi email. Memakai fungsi `consume_login_attempt` yang sudah ada, jadi tidak ada migrasi baru. Log batas sekarang ditulis paling banyak sekali per menit (catatan Info v4). |
+
+Cloudflare: pembacaan IP (`cf-connecting-ip`) tidak berubah. Batas global (c) juga berlaku di sana, tapi setelah penuh pun user lama tetap bisa login.
+
+Catatan: saat jalur "hanya akun yang sudah ada" aktif, alamat baru mendapat "Too many" dan akun lama mendapat email. Di mode itu jawaban ini bisa dipakai untuk menebak apakah sebuah alamat punya akun.
+
+Tes: 226 lulus.
+
+**Untuk DEVOPS (Mercy):** tolong tambahkan ke checklist deploy:
+- `TRUSTED_PROXY_IP_HEADER` wajib untuk deploy Docker/self-host production. Tanpa itu, dan tanpa Turnstile, email login sekarang **ditolak**.
+- Env baru opsional `LOGIN_GLOBAL_LIMIT_PER_HOUR` (bilangan bulat > 0, default 500). Tambahkan ke `.env.example` dengan nilai kosong.
+
+**Untuk owner:** kunci Paddle `pdl_sdbx_…` di `.env.local` masih perlu dirotasi. Cek juga batas email Supabase cloud (Auth → Rate Limits).
+
 ## [CODER] 2026-12-19 security fix v3 (C1)
 
 Selesai (audit v3 dari Lambang, `security/REPORT-v3.md` di commit 1e45928, yang mengecek 654e35e):
