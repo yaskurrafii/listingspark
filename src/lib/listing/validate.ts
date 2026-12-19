@@ -1,4 +1,4 @@
-import { AppError } from "@/lib/errors";
+import { AppError, MESSAGES } from "@/lib/errors";
 import type { Listing, ProductInput, RawListing } from "./types";
 
 export const TITLE_MAX = 140;
@@ -123,7 +123,7 @@ export function assertEtsyListing(l: CleanResult): Listing {
     l.description.length > 0 &&
     tags.length === TAG_COUNT &&
     tags.every((t) => t.length > 0 && t.length <= TAG_MAX);
-  if (!ok) throw new AppError("ai_failed", "We couldn't build a complete listing this time. Please try again.");
+  if (!ok) throw new AppError("ai_failed", MESSAGES.aiFailed);
   return { title: l.title, tags, description: l.description };
 }
 

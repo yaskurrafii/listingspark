@@ -21,3 +21,4 @@ next-env.d.ts
 .vercel/
 coverage/
 *.log
+.playwright-mcp/

@@ -1,6 +1,6 @@
 import { AppError, MESSAGES } from "@/lib/errors";
 import type { ListingAI } from "@/lib/ai/types";
-import type { Listing, ProductInput } from "./types";
+import type { Listing, ProductInput, RawListing } from "./types";
 import {
   TAG_COUNT,
   assertEtsyListing,
@@ -19,16 +19,17 @@ const MAX_ATTEMPTS = 3;
  * cleaning, then fill any last gap with tags derived from the title/input.
  */
 export async function produceListing(ai: ListingAI, input: ProductInput): Promise<Listing> {
-  let best: CleanResult | null = null;
+  // First answer that had a usable title and description.
+  let base = null as CleanResult | null;
   let lastError: unknown = null;
 
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    const needMoreTags = best && best.title && best.description && best.tags.length < TAG_COUNT;
-    let raw;
+    const current: CleanResult | null = base;
+    let raw: RawListing;
     try {
       raw = await ai.generate(
         input,
-        needMoreTags ? { moreTags: { count: TAG_COUNT - best!.tags.length, avoid: best!.tags } } : undefined,
+        current ? { moreTags: { count: TAG_COUNT - current.tags.length, avoid: current.tags } } : undefined,
       );
     } catch (e) {
       // Busy / not configured: stop immediately, retrying won't help.
@@ -37,19 +38,19 @@ export async function produceListing(ai: ListingAI, input: ProductInput): Promis
       continue;
     }
     const cleaned = cleanRawListing(raw);
-    if (best && best.title && best.description) {
-      best = { ...best, tags: cleanTags(cleaned.tags, best.tags) };
+    if (current) {
+      base = { ...current, tags: cleanTags(cleaned.tags, current.tags) };
     } else if (cleaned.title && cleaned.description) {
-      best = cleaned;
-    } else if (!best) {
-      best = cleaned;
+      base = cleaned;
+    } else {
+      continue;
     }
-    if (isCompleteListing(best)) return assertEtsyListing(best);
+    if (isCompleteListing(base)) return assertEtsyListing(base);
   }
 
-  if (best && best.title && best.description) {
-    const filled = cleanTags(deriveTags([best.title, input.product, input.keywords ?? ""]), best.tags);
-    return assertEtsyListing({ ...best, tags: filled });
+  if (base) {
+    const filled = cleanTags(deriveTags([base.title, input.product, input.keywords ?? ""]), base.tags);
+    return assertEtsyListing({ ...base, tags: filled });
   }
   throw lastError instanceof AppError ? lastError : new AppError("ai_failed", MESSAGES.aiFailed);
 }
