@@ -50,6 +50,8 @@ throwaway projects on the same org.
   turns magic-link login off). `scripts/deploy.mjs` refuses to build if it is empty,
   not `https://`, a local host, has a path, or is another environment's workers.dev
   URL. Production also refuses `*.trycloudflare.com` and hosts that look like staging.
+- Staging and production deploys refuse to run unless `wrangler.jsonc` sets
+  `TRUSTED_PROXY_IP_HEADER` to exactly `cf-connecting-ip` for that env (see below).
 - Production deploys/migrations need `CONFIRM_PRODUCTION_DEPLOY=yes` /
   `CONFIRM_PRODUCTION_MIGRATION=yes`.
 - Use different keys per env (Gemini key, Paddle client token + webhook secret,
@@ -71,11 +73,17 @@ widget per environment (Cloudflare dashboard → Turnstile → Add site, hostnam
 env's site URL). The login email limit (migration `20261219040000_login_rate_limit`)
 works without Turnstile; it hashes email/IP with `SUPABASE_SECRET_KEY`.
 
-`TRUSTED_PROXY_IP_HEADER` (server only, optional) is **not needed for staging or
-production**: on Cloudflare the app reads `cf-connecting-ip`. Set it only if the app
-runs behind a trusted proxy that overwrites that header, and never to
-`x-forwarded-for` on a directly exposed app (clients can spoof it). Unset off
-Cloudflare (e.g. dev), all requests share one 60/hour IP bucket.
+`TRUSTED_PROXY_IP_HEADER` (server only) is **set to `cf-connecting-ip` on staging and
+production** as a backup for the app's own Cloudflare detection. It is a plain var
+in `wrangler.jsonc` (`env.staging.vars` / `env.production.vars`), not a secret and
+not in `.env.staging`/`.env.prod`: Cloudflare sets that header itself and clients
+cannot spoof it. `scripts/deploy.mjs` (`assertTrustedProxyHeader`) refuses to
+deploy if the wrangler var is missing or anything other than `cf-connecting-ip`, or
+if the shell/CI env sets it to another value. Off Cloudflare, set it only behind a
+trusted proxy that overwrites the header (nginx: `x-real-ip` with
+`proxy_set_header X-Real-IP $remote_addr;`), and never to `x-forwarded-for` on a
+directly exposed app (clients can spoof it). Unset off Cloudflare (e.g. dev, where
+`.env.dev` keeps it empty), all requests share one 60/hour IP bucket.
 Staging must never list the prod URL and vice versa.
 
 ## 2. Local development
@@ -151,6 +159,18 @@ done
 npx wrangler secret put TURNSTILE_SECRET_KEY --env staging   # optional (with the site key)
 # later, same with --env production
 ```
+Not a secret, already in the repo: `wrangler.jsonc` sets
+`TRUSTED_PROXY_IP_HEADER=cf-connecting-ip` in `vars` for both envs. Do not
+`wrangler secret put` it (a secret with the same name would conflict with the var).
+
+Deploy checklist (staging, then production):
+- [ ] Worker secrets above set for the target env.
+- [ ] `wrangler.jsonc` `env.<target>.vars.TRUSTED_PROXY_IP_HEADER` is `cf-connecting-ip`
+      (the deploy guard refuses anything else), and `.env.<target>` / CI does not set it
+      to another value.
+- [ ] `NEXT_PUBLIC_SITE_URL` is the target's https origin; Supabase Auth URLs and the
+      Paddle notification destination point at it.
+- [ ] Migrations dry run reviewed, then applied (`db:push:<target>`).
 
 Deploy:
 ```sh

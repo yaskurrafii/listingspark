@@ -1,5 +1,5 @@
 // Shared guards so staging/dev can never be pointed at production by accident.
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 export const TARGETS = {
   staging: { envFile: ".env.staging", worker: "listingspark-staging", wranglerEnv: "staging" },
@@ -133,6 +133,40 @@ export function assertSiteUrl(targetName) {
       fail("Production NEXT_PUBLIC_SITE_URL cannot be a temporary trycloudflare.com tunnel.");
     }
     if (/(^|[.-])staging([.-]|$)/.test(host)) fail(`Production NEXT_PUBLIC_SITE_URL looks like staging (${host}).`);
+  }
+}
+
+// Staging and production run on Cloudflare, where cf-connecting-ip is set by
+// Cloudflare and cannot be spoofed. The wrangler var must say exactly that, and
+// the shell/CI env must not carry a different value (e.g. x-forwarded-for).
+export const TRUSTED_PROXY_IP_HEADER = "cf-connecting-ip";
+
+export function assertTrustedProxyHeader(targetName, configPath = "wrangler.jsonc") {
+  const { wranglerEnv } = TARGETS[targetName];
+  let config;
+  try {
+    // wrangler.jsonc only uses full-line // comments.
+    const json = readFileSync(configPath, "utf8")
+      .split(/\r?\n/)
+      .filter((line) => !line.trim().startsWith("//"))
+      .join("\n");
+    config = JSON.parse(json);
+  } catch (err) {
+    fail(`Cannot read ${configPath} to check TRUSTED_PROXY_IP_HEADER (${err.message}).`);
+  }
+  const value = config?.env?.[wranglerEnv]?.vars?.TRUSTED_PROXY_IP_HEADER;
+  if (value !== TRUSTED_PROXY_IP_HEADER) {
+    fail(
+      `${configPath} env.${wranglerEnv}.vars.TRUSTED_PROXY_IP_HEADER must be "${TRUSTED_PROXY_IP_HEADER}" ` +
+        `(got ${value === undefined ? "nothing" : JSON.stringify(value)}).`,
+    );
+  }
+  const fromEnv = process.env.TRUSTED_PROXY_IP_HEADER;
+  if (fromEnv !== undefined && fromEnv.trim() !== "" && fromEnv.trim().toLowerCase() !== TRUSTED_PROXY_IP_HEADER) {
+    fail(
+      `TRUSTED_PROXY_IP_HEADER is set to ${JSON.stringify(fromEnv)} in the environment; ` +
+        `${targetName} must use "${TRUSTED_PROXY_IP_HEADER}". Remove it from .env.${targetName === "production" ? "prod" : "staging"} / CI.`,
+    );
   }
 }
 

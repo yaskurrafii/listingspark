@@ -8,13 +8,15 @@
 // Requires (from .env.<target> locally, or CI env):
 //   NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, NEXT_PUBLIC_SITE_URL (https, checked
 //   by assertSiteUrl),
-//   SUPABASE_PROJECT_REF, and for a real deploy CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID.
+//   SUPABASE_PROJECT_REF, wrangler.jsonc var TRUSTED_PROXY_IP_HEADER=cf-connecting-ip for the target
+//   (checked by assertTrustedProxyHeader), and for a real deploy CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID.
 // Runtime secrets are NOT handled here; set them once with `wrangler secret put --env <target>`.
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import {
   assertSiteUrl,
   assertSupabaseProject,
+  assertTrustedProxyHeader,
   fail,
   loadTargetEnv,
   requireProdConfirmation,
@@ -38,6 +40,7 @@ process.env.NEXT_PUBLIC_APP_ENV = targetName;
 requireVars(["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "NEXT_PUBLIC_SITE_URL", "SUPABASE_PROJECT_REF"]);
 assertSupabaseProject(targetName);
 assertSiteUrl(targetName);
+assertTrustedProxyHeader(targetName);
 if (!dryRun) {
   requireVars(["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]);
   requireProdConfirmation(targetName, "CONFIRM_PRODUCTION_DEPLOY");
