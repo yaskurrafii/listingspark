@@ -10,8 +10,8 @@
 // Secrets are NEVER stored here. Set them per environment:
 //   npx wrangler secret put SUPABASE_SECRET_KEY         --env staging
 //   npx wrangler secret put GEMINI_API_KEY            --env staging
-//   npx wrangler secret put LEMONSQUEEZY_CHECKOUT_URL --env staging
-//   npx wrangler secret put LEMONSQUEEZY_WEBHOOK_SECRET --env staging
+//   npx wrangler secret put PADDLE_WEBHOOK_SECRET       --env staging
+//   (NEXT_PUBLIC_PADDLE_* are build-time values, not Worker secrets.)
 //   (repeat with --env production)
 // For local `npm run preview`, put dev values in .dev.vars (gitignored).
 //

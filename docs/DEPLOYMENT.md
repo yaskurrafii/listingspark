@@ -1,7 +1,7 @@
 # ListingSpark — environments, databases, migrations, deploy
 
 Budget is $0: Cloudflare Workers free plan on `*.workers.dev`, Supabase free plan
-(2 projects), Gemini free tier, Lemon Squeezy **test mode**. No custom domain.
+(2 projects), Gemini free tier, Paddle Billing **sandbox**. No custom domain.
 
 ## 1. Environments at a glance
 
@@ -13,7 +13,7 @@ Budget is $0: Cloudflare Workers free plan on `*.workers.dev`, Supabase free pla
 | Env file (gitignored) | `.env.dev` | `.env.staging` | `.env.prod` |
 | Wrangler env | top level (`listingspark-local`, preview only) | `--env staging` | `--env production` |
 | Secrets | `.env.dev` / `.dev.vars` | `wrangler secret put … --env staging` | `wrangler secret put … --env production` |
-| Lemon Squeezy | test mode | test mode | test mode (until a paid launch is decided) |
+| Paddle (`NEXT_PUBLIC_PADDLE_ENV`) | sandbox | sandbox (enforced by the deploy guard) | sandbox until a paid launch is decided |
 | Compose project / port | `listingspark-dev` / 3001 | `listingspark-staging` / 3002 | `listingspark-prod` / 3003 |
 
 ### Three separate databases
@@ -46,16 +46,17 @@ throwaway projects on the same org.
 - Staging/prod refuse local URLs; `scripts/env-dev.mjs` refuses non-local URLs.
 - Production deploys/migrations need `CONFIRM_PRODUCTION_DEPLOY=yes` /
   `CONFIRM_PRODUCTION_MIGRATION=yes`.
-- Use different keys per env (Gemini key, Lemon Squeezy API key + webhook secret,
+- Use different keys per env (Gemini key, Paddle client token + webhook secret,
   Supabase service role key all differ by project anyway).
 
 In each Supabase project set **Authentication → URL Configuration**:
 - Site URL = that environment's workers.dev URL
 - Redirect URLs = `<site url>/**` (magic links land on `<site url>/auth/callback`)
 
-Lemon Squeezy (test mode) webhook per environment: `<site url>/api/webhooks/lemonsqueezy`,
-signing secret = that env's `LEMONSQUEEZY_WEBHOOK_SECRET`, subscription events
-(created / updated / cancelled / expired etc., see HANDOFF.md).
+Paddle (sandbox) notification destination per environment: `POST <site url>/api/webhooks/billing`,
+secret = that env's `PADDLE_WEBHOOK_SECRET`, `subscription.*` events (list in HANDOFF.md).
+`NEXT_PUBLIC_PADDLE_ENV`, `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN`, `NEXT_PUBLIC_PADDLE_PRICE_ID_PRO`
+are build-time values (GitHub environment *variables*), not Worker secrets.
 Staging must never list the prod URL and vice versa.
 
 ## 2. Local development
@@ -85,6 +86,11 @@ relays 127.0.0.1:54321 to the host's Supabase via `host.docker.internal`.
 default 3001) and without `--hostname`: Next builds `request.url` from the bind
 address, and `--hostname 0.0.0.0` made `/auth/callback` redirect to
 `http://0.0.0.0:3000` (broken login).
+
+`node_modules` lives in the `listingspark-dev-node-modules` volume, so it does not
+follow `package.json` by itself. After a pull that adds a dependency (e.g. "Can't
+resolve '@paddle/paddle-js'"), refresh it in place — no need to delete the volume:
+`docker exec listingspark-dev-app-1 npm ci && docker restart listingspark-dev-app-1`.
 
 Magic-link login locally: enter any email at `/login`, open Mailpit
 (http://127.0.0.1:54324), click the link. Studio: http://127.0.0.1:54323.
@@ -120,7 +126,7 @@ Config: `wrangler.jsonc` (`env.staging` → `listingspark-staging`,
 One-time per environment (person with the Cloudflare account):
 ```sh
 npx wrangler login     # or CLOUDFLARE_API_TOKEN in CI
-for s in SUPABASE_SECRET_KEY GEMINI_API_KEY LEMONSQUEEZY_CHECKOUT_URL LEMONSQUEEZY_WEBHOOK_SECRET; do
+for s in SUPABASE_SECRET_KEY GEMINI_API_KEY PADDLE_WEBHOOK_SECRET; do
   npx wrangler secret put $s --env staging
 done
 # later, same with --env production

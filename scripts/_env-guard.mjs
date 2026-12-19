@@ -73,6 +73,12 @@ export function assertNoProdAccess() {
   if (present.length) {
     fail(`Staging must not have ${present.join(", ")} in its environment (production-only). Remove it.`);
   }
+  // Payments on staging are always Paddle sandbox.
+  const paddleEnv = process.env.NEXT_PUBLIC_PADDLE_ENV;
+  if (paddleEnv && paddleEnv !== "sandbox") fail(`Staging needs NEXT_PUBLIC_PADDLE_ENV=sandbox (got "${paddleEnv}").`);
+  if ((process.env.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN ?? "").startsWith("live_")) {
+    fail("Staging has a LIVE Paddle client token. Use the sandbox (test_...) token.");
+  }
 }
 
 // SUPABASE_DB_URL must point at THIS target's project (pooler user
