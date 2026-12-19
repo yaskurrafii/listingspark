@@ -1,3 +1,54 @@
+## [CODER] 2026-12-19 security fixes v1
+
+Selesai (temuan audit keamanan v1 dari Lambang, `security/REPORT.md` di commit d887769):
+
+| # | Temuan | Status | Apa yang berubah untuk user / sistem |
+|---|---|---|---|
+| 1 | Kunci Paddle `pdl_sdbx_…` di `.env.local` belum diganti | Butuh owner | Owner harus membuat token baru di Paddle dan mengganti isi `.env.local`. Sampai itu, semua `dev`/`build` saya jalankan dengan `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN` dikosongkan. |
+| 2 | Open redirect setelah login (`safeNext`) | Fixed | Setelah login, user hanya bisa diarahkan ke halaman di situs ini. Alamat seperti `//evil.com`, `/\evil.com`, `/%2F%2Fevil.com`, `javascript:…`, tab/newline, dan versi ter-encode ditolak, lalu user dibawa ke `/`. |
+| 3 | Header keamanan tidak ada | Fixed | Semua halaman sekarang mengirim `X-Frame-Options: DENY`, CSP `frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'`, `nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` (kamera, mikrofon, lokasi mati), dan HSTS hanya di production. `x-powered-by` dihapus. CSP lengkap (script-src dll.) sengaja tidak dipasang supaya Paddle.js, Turnstile, dan Supabase tidak rusak. |
+| 4 | Email magic link tanpa batas | Fixed (butuh migration + kunci Turnstile) | Maksimal 3 email per alamat per 15 menit dan 10 per IP per jam, dijaga di Postgres. Kalau lewat batas: "Too many sign-in tries. Please wait a bit and try again." Email dan IP hanya disimpan sebagai hash (HMAC-SHA256), tidak pernah teks asli. Cloudflare Turnstile otomatis menyala kalau dua env Turnstile diisi. |
+| 5 | Webhook percaya `user_id` dari browser | Fixed (versi minimal) | Customer Paddle pertama yang membayar untuk seorang user "diikat" ke user itu. Kabar dari customer lain yang mengaku user yang sama diabaikan dan dicatat di log. Jadi orang lain tidak bisa membatalkan Pro milik user yang sudah bayar. |
+| 6 | Cookie login berlaku ~400 hari | Fixed | Login sekarang habis setelah 30 hari tanpa aktivitas, dan cookie-nya `httpOnly` (tidak bisa dibaca JavaScript di halaman). |
+| 7 | `siteOrigin` memakai header Host kalau `NEXT_PUBLIC_SITE_URL` kosong | Fixed | Di production, tanpa `NEXT_PUBLIC_SITE_URL` login magic link tidak mengirim email (pesan "Sign-in is not set up yet…") dan server menulis log. Di development tetap seperti dulu. |
+| 8 | Webhook membaca body besar sebelum cek tanda tangan | Fixed | Tanpa header `Paddle-Signature` langsung 401 tanpa membaca body. Body di atas 1 MB (dari `Content-Length` atau saat dibaca) → 413. |
+| 9 | `/pricing?already=pro` menampilkan status Pro palsu | Fixed | Status Pro di /pricing hanya muncul kalau database bilang user memang Pro. Parameter `?already=pro` sudah tidak dipakai; tombol upgrade untuk user Pro cukup memuat ulang /pricing. |
+| 10 | Tanpa JavaScript, form login memakai GET (email masuk URL) | Fixed | Form login sekarang `method="post"`. |
+| 11 | 4 kerentanan npm moderate (terser lewat `@opennextjs/cloudflare`) | Tidak diperbaiki | Hanya dipakai saat build (dev dependency); `npm audit --omit=dev` = 0. Menunggu versi baru `@opennextjs/cloudflare`. |
+| 12 | Kunci Gemini lama pernah ditempel di grup chat | Butuh owner | Owner sebaiknya membuat kunci Gemini baru dan menghapus yang lama. |
+
+- Sudah dicek di http://localhost:3000 (jalan dengan token Paddle dikosongkan): /, /pricing, /login, /privacy = 200 dan semua header di atas ada. Di /pricing, Paddle.js dan script Turnstile bisa dimuat tanpa error CSP. Form login `method="post"`, kotak Turnstile tidak muncul (kunci belum ada). `POST /api/webhooks/billing` tanpa tanda tangan = 401. Chunk JS yang dilayani: 0 kecocokan `pdl_sdbx`.
+
+Belum:
+- Migration `20261219040000_login_rate_limit.sql` belum dijalankan di mana pun. Sebelum dijalankan, batas login "fail open": email tetap terkirim, server menulis log "login rate limit unavailable", dan batas bawaan Supabase Auth tetap berlaku.
+- Tes "banyak permintaan bersamaan" untuk batas login baru dicoba di PGlite (satu koneksi). Kuncinya `pg_advisory_xact_lock`, jadi seharusnya aman di Postgres asli; tolong dicoba setelah migration jalan di Supabase lokal.
+- Tombol login sungguhan tidak saya tekan, karena `.env.local` masih menunjuk ke Supabase online dan itu akan mengirim email sungguhan.
+
+Butuh keputusan / owner:
+- #1: buat ulang client token Paddle sandbox, lalu isi `.env.local` sendiri.
+- #12: buat kunci Gemini baru, hapus yang lama.
+- Turnstile: buat widget di Cloudflare dashboard (Turnstile → Add site, domain produksi + `localhost`), lalu isi `NEXT_PUBLIC_TURNSTILE_SITE_KEY` dan `TURNSTILE_SECRET_KEY`. Kalau hanya salah satu yang diisi, Turnstile tetap mati.
+- Di Supabase cloud (Auth → Rate Limits) sebaiknya batas email juga diperketat; boleh juga menyalakan CAPTCHA bawaan Supabase, tapi itu butuh token di browser dan tidak cocok dengan cara login kita sekarang (server action). Saran saya cukup Turnstile kita sendiri.
+- Risiko #5 yang tersisa: kalau user yang sah membayar lagi dengan email lain (jadi customer Paddle baru), kabar dari customer baru itu diabaikan dan Pro-nya harus dibetulkan manual di tabel `profiles` (`billing_customer_id`). Perbaikan penuh butuh mencocokkan email customer Paddle lewat API Paddle; belum saya buat.
+
+Permintaan ke DEVOPS (Mercy):
+- Jalankan migration baru `supabase/migrations/20261219040000_login_rate_limit.sql` di Supabase lokal (jangan di project online).
+- Tambahkan ke `.env.example`: `NEXT_PUBLIC_TURNSTILE_SITE_KEY=` dan `TURNSTILE_SECRET_KEY=` (keduanya opsional; kosong = Turnstile mati).
+- `NEXT_PUBLIC_SITE_URL` sekarang WAJIB di production (staging dan production). Tanpa itu login magic link mati.
+- `SUPABASE_SECRET_KEY` juga dipakai sebagai kunci hash untuk batas login; kalau kunci ini diganti, hitungan batas login ikut mulai dari nol (tidak masalah).
+- HSTS hanya dikirim kalau `NODE_ENV=production`. Kalau Cloudflare juga memasang HSTS, pastikan nilainya tidak bertabrakan.
+
+Teknis:
+- Commit (branch `dev`, belum di-push sesuai instruksi): f9a171f (#2), 9a6e3e3 (#3), ca327a6 (#4, #7, #10), f4bc2b3 (#5), 502ca34 (#8), 74114d2 (#9), 4cbb26c (#6), 59e4837 (hapus `browsing-topics` dari Permissions-Policy karena Chrome memberi peringatan), lalu commit HANDOFF ini.
+- File baru: `src/lib/security-headers.ts`, `src/lib/auth/magic-link.ts` (inti login yang bisa dites), `src/lib/auth/turnstile.ts`, `src/app/login/TurnstileWidget.tsx`, `src/lib/read-body.ts`, `src/lib/supabase/cookie-options.ts`, migration `20261219040000_login_rate_limit.sql` (tabel `login_attempts` + RPC `consume_login_attempt`, hanya `service_role`, RLS menyala tanpa policy).
+- File diubah: `next.config.ts`, `src/lib/site-url.ts`, `src/lib/env.ts`, `src/app/login/{actions.ts,page.tsx,LoginForm.tsx}`, `src/lib/billing/supabase-plan-store.ts`, `src/app/api/webhooks/billing/route.ts`, `src/app/pricing/page.tsx`, `src/components/UpgradeButton.tsx`, `src/lib/billing/checkout-notice.ts`, `src/middleware.ts`, `src/lib/supabase/server.ts`, `src/app/globals.css`.
+- Catatan #6: `@supabase/ssr` memaksa `maxAge` 400 hari walaupun `cookieOptions.maxAge` diisi, jadi batas 30 hari dipasang di callback `setAll` (middleware dan server client). Cookie hapus (`maxAge: 0`) tidak diubah.
+- Tes baru: `tests/security-redirect.test.ts`, `security-headers.test.ts`, `security-login.test.ts`, `sql-login-limit.test.ts` (SQL asli di PGlite), `security-billing.test.ts`, `security-webhook-body.test.ts`, `security-cookie.test.ts`, plus tambahan di `checkout-notice.test.ts`.
+- Hasil: `npx vitest run` = 148 tes lulus (15 file), `npx tsc --noEmit` bersih, `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN= npm run build` sukses. Port 3000 sudah dinyalakan ulang dengan override yang sama.
+- Saya tidak mengubah `.env.local`, Dockerfile, docker-compose, `.env.example`, wrangler, atau `supabase/config.toml`.
+
+Next: MERCY (migration lokal + env), lalu owner (kunci Paddle, Gemini, Turnstile), lalu LAMBANG untuk cek ulang.
+
 ## [CODER] 2026-12-19
 
 Selesai:
