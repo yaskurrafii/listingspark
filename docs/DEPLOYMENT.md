@@ -14,6 +14,8 @@ Budget is $0: Cloudflare Workers free plan on `*.workers.dev`, Supabase free pla
 | Wrangler env | top level (`listingspark-local`, preview only) | `--env staging` | `--env production` |
 | Secrets | `.env.dev` / `.dev.vars` | `wrangler secret put … --env staging` | `wrangler secret put … --env production` |
 | Paddle (`NEXT_PUBLIC_PADDLE_ENV`) | sandbox | sandbox (enforced by the deploy guard) | sandbox until a paid launch is decided |
+| `NEXT_PUBLIC_SITE_URL` | http://localhost:3001 (Docker) / :3000 (native) | **required**, https, staging workers.dev URL | **required**, https; never localhost, trycloudflare.com, or staging |
+| Turnstile (optional) | off, or Cloudflare test keys | own widget keys | own widget keys |
 | Compose project / port | `listingspark-dev` / 3001 | `listingspark-staging` / 3002 | `listingspark-prod` / 3003 |
 
 ### Three separate databases
@@ -44,6 +46,10 @@ throwaway projects on the same org.
   use a separate (free) Cloudflare account for staging, or keep the production
   token only in the production environment with required reviewers.
 - Staging/prod refuse local URLs; `scripts/env-dev.mjs` refuses non-local URLs.
+- `NEXT_PUBLIC_SITE_URL` is required for staging and production (without it the app
+  turns magic-link login off). `scripts/deploy.mjs` refuses to build if it is empty,
+  not `https://`, a local host, has a path, or is another environment's workers.dev
+  URL. Production also refuses `*.trycloudflare.com` and hosts that look like staging.
 - Production deploys/migrations need `CONFIRM_PRODUCTION_DEPLOY=yes` /
   `CONFIRM_PRODUCTION_MIGRATION=yes`.
 - Use different keys per env (Gemini key, Paddle client token + webhook secret,
@@ -57,6 +63,13 @@ Paddle (sandbox) notification destination per environment: `POST <site url>/api/
 secret = that env's `PADDLE_WEBHOOK_SECRET`, `subscription.*` events (list in HANDOFF.md).
 `NEXT_PUBLIC_PADDLE_ENV`, `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN`, `NEXT_PUBLIC_PADDLE_PRICE_ID_PRO`
 are build-time values (GitHub environment *variables*), not Worker secrets.
+
+Cloudflare Turnstile (optional CAPTCHA on `/login`): on only when both
+`NEXT_PUBLIC_TURNSTILE_SITE_KEY` (build-time GitHub *variable*) and
+`TURNSTILE_SECRET_KEY` (Worker secret, never `NEXT_PUBLIC_*`) are set. Create one
+widget per environment (Cloudflare dashboard → Turnstile → Add site, hostname = that
+env's site URL). The login email limit (migration `20261219040000_login_rate_limit`)
+works without Turnstile; it hashes email/IP with `SUPABASE_SECRET_KEY`.
 Staging must never list the prod URL and vice versa.
 
 ## 2. Local development
@@ -129,6 +142,7 @@ npx wrangler login     # or CLOUDFLARE_API_TOKEN in CI
 for s in SUPABASE_SECRET_KEY GEMINI_API_KEY PADDLE_WEBHOOK_SECRET; do
   npx wrangler secret put $s --env staging
 done
+npx wrangler secret put TURNSTILE_SECRET_KEY --env staging   # optional (with the site key)
 # later, same with --env production
 ```
 

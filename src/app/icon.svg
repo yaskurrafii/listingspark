@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- The ListingSpark mark from the design: an ink hang-tag with a marigold punched hole, on paper. -->
+  <rect width="32" height="32" rx="6" fill="#FAF6EF"/>
+  <g transform="rotate(-12 16 16)">
+    <path d="M11 9.5 L16 5 L21 9.5 V26 a1.5 1.5 0 0 1 -1.5 1.5 h-7 A1.5 1.5 0 0 1 11 26 Z" fill="#FFFFFF" stroke="#22201C" stroke-width="2.25" stroke-linejoin="round"/>
+    <circle cx="16" cy="12.25" r="2.1" fill="#F2B441" stroke="#22201C" stroke-width="1.25"/>
+  </g>
+</svg>

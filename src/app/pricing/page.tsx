@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { UpgradeButton } from "@/components/UpgradeButton";
+import { CheckoutConfirm } from "@/components/CheckoutConfirm";
+import { THANKS_MESSAGE, checkoutNotice, showsProStatus } from "@/lib/billing/checkout-notice";
 import { createSupabaseAdminClient, getCurrentUser } from "@/lib/supabase/server";
 import { createSupabaseUsageStore } from "@/lib/usage/supabase-store";
 import type { Plan } from "@/lib/usage/types";
@@ -13,9 +15,9 @@ export const metadata: Metadata = {
 export default async function PricingPage({
   searchParams,
 }: {
-  searchParams: Promise<{ already?: string; checkout?: string }>;
+  searchParams: Promise<{ checkout?: string }>;
 }) {
-  const { already, checkout } = await searchParams;
+  const { checkout } = await searchParams;
   const user = await getCurrentUser();
   let plan: Plan | null = null;
   const admin = user ? createSupabaseAdminClient() : null;
@@ -26,7 +28,8 @@ export default async function PricingPage({
       plan = null;
     }
   }
-  const isPro = plan === "pro" || already === "pro";
+  const isPro = showsProStatus(plan);
+  const notice = checkoutNotice({ checkout, signedIn: Boolean(user), plan });
 
   return (
     <>
@@ -81,12 +84,12 @@ export default async function PricingPage({
             ) : (
               <UpgradeButton className="btn btn-primary btn-block btn-lg">Upgrade to Pro for $9/month</UpgradeButton>
             )}
-            {checkout === "success" && !isPro && (
+            {notice === "thanks" && (
               <p className="status-note" role="status">
-                Thank you, your payment went through. Pro turns on as soon as Paddle confirms it, usually within a
-                minute. Reload this page if it still shows the button.
+                {THANKS_MESSAGE}
               </p>
             )}
+            {notice === "confirming" && <CheckoutConfirm />}
             <p className="fine">
               Payment is handled by Paddle. Prices may show in your local currency at checkout.
               {!user && !isPro && " You sign in with your email first, so Pro is added to your account."}

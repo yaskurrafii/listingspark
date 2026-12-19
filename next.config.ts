@@ -1,9 +1,14 @@
 import type { NextConfig } from "next";
 import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
+import { securityHeaders } from "./src/lib/security-headers";
 
-const nextConfig: NextConfig = {};
+const nextConfig: NextConfig = {
+  poweredByHeader: false,
+  async headers() {
+    return [{ source: "/:path*", headers: securityHeaders() }];
+  },
+};
 
 export default nextConfig;
 
-// Lets `next dev` see Cloudflare bindings; no-op in production builds.
 initOpenNextCloudflareForDev();

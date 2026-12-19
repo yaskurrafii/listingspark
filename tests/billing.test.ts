@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   SIGNATURE_TOLERANCE_SECONDS,
   paddleWebhook,
@@ -71,7 +71,7 @@ function fakePlans(users: string[] = [USER]) {
   return { store, rows, changes };
 }
 
-function send(body: string, plans: PlanStore, header: string | null = sign(body)) {
+function send(body: string, plans: PlanStore | null, header: string | null = sign(body)) {
   const headers = new Headers(header ? { "Paddle-Signature": header } : {});
   return handleBillingWebhook(body, headers, { provider: paddleWebhook, secret: SECRET, plans, nowMs: NOW_MS });
 }
@@ -116,15 +116,59 @@ describe("Paddle signature", () => {
     expect(changes).toHaveLength(0);
   });
 
-  it("the webhook answers 500 when the secret is not configured", async () => {
+  it("the webhook answers 500 when the secret is not configured, and logs the env name but never a secret", async () => {
     const headers = new Headers({ "Paddle-Signature": sign(body) });
-    const r = await handleBillingWebhook(body, headers, {
-      provider: paddleWebhook,
-      secret: undefined,
-      plans: fakePlans().store,
-      nowMs: NOW_MS,
+    const logged: string[] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+      logged.push(args.map(String).join(" "));
     });
-    expect(r.status).toBe(500);
+    try {
+      for (const secret of [undefined, ""]) {
+        const r = await handleBillingWebhook(body, headers, {
+          provider: paddleWebhook,
+          secret,
+          plans: fakePlans().store,
+          nowMs: NOW_MS,
+        });
+        expect(r).toEqual({ status: 500, body: { ok: false, message: "Webhook secret not configured" } });
+      }
+    } finally {
+      spy.mockRestore();
+    }
+    expect(logged.join("\n")).toContain("PADDLE_WEBHOOK_SECRET is not set");
+    expect(logged.join("\n")).not.toContain(SECRET);
+  });
+
+  it("an unsigned (even empty) POST is 401, with or without a configured secret", async () => {
+    for (const secret of [SECRET, undefined]) {
+      for (const raw of ["", body]) {
+        const r = await handleBillingWebhook(raw, new Headers(), {
+          provider: paddleWebhook,
+          secret,
+          plans: fakePlans().store,
+          nowMs: NOW_MS,
+        });
+        expect(r).toEqual({ status: 401, body: { ok: false, message: "Missing signature" } });
+      }
+    }
+  });
+
+  it("a correctly signed but malformed or empty body is 400", async () => {
+    const { store, changes } = fakePlans();
+    for (const raw of ["", "{not json", "[]", JSON.stringify({ data: {} })]) {
+      expect((await send(raw, store)).status).toBe(400);
+    }
+    expect(changes).toHaveLength(0);
+  });
+
+  it("a valid event with no database answers 500 so Paddle retries", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const r = await send(event("subscription.created", "active"), null);
+      expect(r).toEqual({ status: 500, body: { ok: false, message: "Database not configured" } });
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

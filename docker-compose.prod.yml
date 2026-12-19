@@ -21,6 +21,7 @@ services:
         NEXT_PUBLIC_PADDLE_ENV: ${NEXT_PUBLIC_PADDLE_ENV:?set NEXT_PUBLIC_PADDLE_ENV in .env.prod}
         NEXT_PUBLIC_PADDLE_CLIENT_TOKEN: ${NEXT_PUBLIC_PADDLE_CLIENT_TOKEN:-}
         NEXT_PUBLIC_PADDLE_PRICE_ID_PRO: ${NEXT_PUBLIC_PADDLE_PRICE_ID_PRO:-}
+        NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${NEXT_PUBLIC_TURNSTILE_SITE_KEY:-}
     image: listingspark:${APP_VERSION:?set APP_VERSION to a pinned release version, e.g. 0.1.0}
     env_file:
       - path: .env.prod

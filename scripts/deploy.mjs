@@ -6,12 +6,14 @@
 //   CONFIRM_PRODUCTION_DEPLOY=yes npm run deploy:production
 //
 // Requires (from .env.<target> locally, or CI env):
-//   NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, NEXT_PUBLIC_SITE_URL,
+//   NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, NEXT_PUBLIC_SITE_URL (https, checked
+//   by assertSiteUrl),
 //   SUPABASE_PROJECT_REF, and for a real deploy CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID.
 // Runtime secrets are NOT handled here; set them once with `wrangler secret put --env <target>`.
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import {
+  assertSiteUrl,
   assertSupabaseProject,
   fail,
   loadTargetEnv,
@@ -35,9 +37,7 @@ process.env.NEXT_PUBLIC_APP_ENV = targetName;
 
 requireVars(["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "NEXT_PUBLIC_SITE_URL", "SUPABASE_PROJECT_REF"]);
 assertSupabaseProject(targetName);
-if (!new URL(process.env.NEXT_PUBLIC_SITE_URL).hostname.startsWith(`${target.worker}.`)) {
-  fail(`NEXT_PUBLIC_SITE_URL must be the ${target.worker} workers.dev URL for ${targetName}.`);
-}
+assertSiteUrl(targetName);
 if (!dryRun) {
   requireVars(["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]);
   requireProdConfirmation(targetName, "CONFIRM_PRODUCTION_DEPLOY");

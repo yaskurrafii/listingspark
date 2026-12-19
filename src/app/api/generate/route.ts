@@ -3,6 +3,7 @@ import { createGeminiAI } from "@/lib/ai/gemini";
 import { AppError, MESSAGES } from "@/lib/errors";
 import { serverEnv } from "@/lib/env";
 import { errorResponse } from "@/lib/http";
+import { createSupabaseLastResultStore } from "@/lib/listing/last-result";
 import { parseProductInput } from "@/lib/listing/validate";
 import { createSupabaseAdminClient, getCurrentUser } from "@/lib/supabase/server";
 import { generateForUser } from "@/lib/usage/generate-for-user";
@@ -29,6 +30,7 @@ export async function POST(request: NextRequest) {
       input,
       usage: createSupabaseUsageStore(admin, undefined, serverEnv.proDailyCap()),
       ai: createGeminiAI({ apiKey: serverEnv.geminiApiKey(), model: serverEnv.geminiModel() }),
+      lastResult: createSupabaseLastResultStore(admin),
     });
     return NextResponse.json({ ok: true, ...result });
   } catch (e) {

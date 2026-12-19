@@ -22,6 +22,7 @@ services:
         NEXT_PUBLIC_PADDLE_ENV: sandbox
         NEXT_PUBLIC_PADDLE_CLIENT_TOKEN: ${NEXT_PUBLIC_PADDLE_CLIENT_TOKEN:-}
         NEXT_PUBLIC_PADDLE_PRICE_ID_PRO: ${NEXT_PUBLIC_PADDLE_PRICE_ID_PRO:-}
+        NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${NEXT_PUBLIC_TURNSTILE_SITE_KEY:-}
     image: listingspark:${APP_VERSION:-0.1.0}-staging
     env_file:
       - path: .env.staging

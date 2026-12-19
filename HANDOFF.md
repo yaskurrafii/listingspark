@@ -1,6 +1,72 @@
+## [CODER] 2026-12-19 security fixes v1
+
+Selesai (temuan audit keamanan v1 dari Lambang, `security/REPORT.md` di commit d887769):
+
+| # | Temuan | Status | Apa yang berubah untuk user / sistem |
+|---|---|---|---|
+| 1 | Kunci Paddle `pdl_sdbx_…` di `.env.local` belum diganti | Butuh owner | Owner harus membuat token baru di Paddle dan mengganti isi `.env.local`. Sampai itu, semua `dev`/`build` saya jalankan dengan `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN` dikosongkan. |
+| 2 | Open redirect setelah login (`safeNext`) | Fixed | Setelah login, user hanya bisa diarahkan ke halaman di situs ini. Alamat seperti `//evil.com`, `/\evil.com`, `/%2F%2Fevil.com`, `javascript:…`, tab/newline, dan versi ter-encode ditolak, lalu user dibawa ke `/`. |
+| 3 | Header keamanan tidak ada | Fixed | Semua halaman sekarang mengirim `X-Frame-Options: DENY`, CSP `frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'`, `nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` (kamera, mikrofon, lokasi mati), dan HSTS hanya di production. `x-powered-by` dihapus. CSP lengkap (script-src dll.) sengaja tidak dipasang supaya Paddle.js, Turnstile, dan Supabase tidak rusak. |
+| 4 | Email magic link tanpa batas | Fixed (butuh migration + kunci Turnstile) | Maksimal 3 email per alamat per 15 menit dan 10 per IP per jam, dijaga di Postgres. Kalau lewat batas: "Too many sign-in tries. Please wait a bit and try again." Email dan IP hanya disimpan sebagai hash (HMAC-SHA256), tidak pernah teks asli. Cloudflare Turnstile otomatis menyala kalau dua env Turnstile diisi. |
+| 5 | Webhook percaya `user_id` dari browser | Fixed (versi minimal) | Customer Paddle pertama yang membayar untuk seorang user "diikat" ke user itu. Kabar dari customer lain yang mengaku user yang sama diabaikan dan dicatat di log. Jadi orang lain tidak bisa membatalkan Pro milik user yang sudah bayar. |
+| 6 | Cookie login berlaku ~400 hari | Fixed | Login sekarang habis setelah 30 hari tanpa aktivitas, dan cookie-nya `httpOnly` (tidak bisa dibaca JavaScript di halaman). |
+| 7 | `siteOrigin` memakai header Host kalau `NEXT_PUBLIC_SITE_URL` kosong | Fixed | Di production, tanpa `NEXT_PUBLIC_SITE_URL` login magic link tidak mengirim email (pesan "Sign-in is not set up yet…") dan server menulis log. Di development tetap seperti dulu. |
+| 8 | Webhook membaca body besar sebelum cek tanda tangan | Fixed | Tanpa header `Paddle-Signature` langsung 401 tanpa membaca body. Body di atas 1 MB (dari `Content-Length` atau saat dibaca) → 413. |
+| 9 | `/pricing?already=pro` menampilkan status Pro palsu | Fixed | Status Pro di /pricing hanya muncul kalau database bilang user memang Pro. Parameter `?already=pro` sudah tidak dipakai; tombol upgrade untuk user Pro cukup memuat ulang /pricing. |
+| 10 | Tanpa JavaScript, form login memakai GET (email masuk URL) | Fixed | Form login sekarang `method="post"`. |
+| 11 | 4 kerentanan npm moderate (terser lewat `@opennextjs/cloudflare`) | Tidak diperbaiki | Hanya dipakai saat build (dev dependency); `npm audit --omit=dev` = 0. Menunggu versi baru `@opennextjs/cloudflare`. |
+| 12 | Kunci Gemini lama pernah ditempel di grup chat | Butuh owner | Owner sebaiknya membuat kunci Gemini baru dan menghapus yang lama. |
+
+- Sudah dicek di http://localhost:3000 (jalan dengan token Paddle dikosongkan): /, /pricing, /login, /privacy = 200 dan semua header di atas ada. Di /pricing, Paddle.js dan script Turnstile bisa dimuat tanpa error CSP. Form login `method="post"`, kotak Turnstile tidak muncul (kunci belum ada). `POST /api/webhooks/billing` tanpa tanda tangan = 401. Chunk JS yang dilayani: 0 kecocokan `pdl_sdbx`.
+
+Belum:
+- Migration `20261219040000_login_rate_limit.sql` belum dijalankan di mana pun. Sebelum dijalankan, batas login "fail open": email tetap terkirim, server menulis log "login rate limit unavailable", dan batas bawaan Supabase Auth tetap berlaku.
+- Tes "banyak permintaan bersamaan" untuk batas login baru dicoba di PGlite (satu koneksi). Kuncinya `pg_advisory_xact_lock`, jadi seharusnya aman di Postgres asli; tolong dicoba setelah migration jalan di Supabase lokal.
+- Tombol login sungguhan tidak saya tekan, karena `.env.local` masih menunjuk ke Supabase online dan itu akan mengirim email sungguhan.
+
+Butuh keputusan / owner:
+- #1: buat ulang client token Paddle sandbox, lalu isi `.env.local` sendiri.
+- #12: buat kunci Gemini baru, hapus yang lama.
+- Turnstile: buat widget di Cloudflare dashboard (Turnstile → Add site, domain produksi + `localhost`), lalu isi `NEXT_PUBLIC_TURNSTILE_SITE_KEY` dan `TURNSTILE_SECRET_KEY`. Kalau hanya salah satu yang diisi, Turnstile tetap mati.
+- Di Supabase cloud (Auth → Rate Limits) sebaiknya batas email juga diperketat; boleh juga menyalakan CAPTCHA bawaan Supabase, tapi itu butuh token di browser dan tidak cocok dengan cara login kita sekarang (server action). Saran saya cukup Turnstile kita sendiri.
+- Risiko #5 yang tersisa: kalau user yang sah membayar lagi dengan email lain (jadi customer Paddle baru), kabar dari customer baru itu diabaikan dan Pro-nya harus dibetulkan manual di tabel `profiles` (`billing_customer_id`). Perbaikan penuh butuh mencocokkan email customer Paddle lewat API Paddle; belum saya buat.
+
+Permintaan ke DEVOPS (Mercy):
+- Jalankan migration baru `supabase/migrations/20261219040000_login_rate_limit.sql` di Supabase lokal (jangan di project online).
+- Tambahkan ke `.env.example`: `NEXT_PUBLIC_TURNSTILE_SITE_KEY=` dan `TURNSTILE_SECRET_KEY=` (keduanya opsional; kosong = Turnstile mati).
+- `NEXT_PUBLIC_SITE_URL` sekarang WAJIB di production (staging dan production). Tanpa itu login magic link mati.
+- `SUPABASE_SECRET_KEY` juga dipakai sebagai kunci hash untuk batas login; kalau kunci ini diganti, hitungan batas login ikut mulai dari nol (tidak masalah).
+- HSTS hanya dikirim kalau `NODE_ENV=production`. Kalau Cloudflare juga memasang HSTS, pastikan nilainya tidak bertabrakan.
+
+Teknis:
+- Commit (branch `dev`, belum di-push sesuai instruksi): f9a171f (#2), 9a6e3e3 (#3), ca327a6 (#4, #7, #10), f4bc2b3 (#5), 502ca34 (#8), 74114d2 (#9), 4cbb26c (#6), 59e4837 (hapus `browsing-topics` dari Permissions-Policy karena Chrome memberi peringatan), lalu commit HANDOFF ini.
+- File baru: `src/lib/security-headers.ts`, `src/lib/auth/magic-link.ts` (inti login yang bisa dites), `src/lib/auth/turnstile.ts`, `src/app/login/TurnstileWidget.tsx`, `src/lib/read-body.ts`, `src/lib/supabase/cookie-options.ts`, migration `20261219040000_login_rate_limit.sql` (tabel `login_attempts` + RPC `consume_login_attempt`, hanya `service_role`, RLS menyala tanpa policy).
+- File diubah: `next.config.ts`, `src/lib/site-url.ts`, `src/lib/env.ts`, `src/app/login/{actions.ts,page.tsx,LoginForm.tsx}`, `src/lib/billing/supabase-plan-store.ts`, `src/app/api/webhooks/billing/route.ts`, `src/app/pricing/page.tsx`, `src/components/UpgradeButton.tsx`, `src/lib/billing/checkout-notice.ts`, `src/middleware.ts`, `src/lib/supabase/server.ts`, `src/app/globals.css`.
+- Catatan #6: `@supabase/ssr` memaksa `maxAge` 400 hari walaupun `cookieOptions.maxAge` diisi, jadi batas 30 hari dipasang di callback `setAll` (middleware dan server client). Cookie hapus (`maxAge: 0`) tidak diubah.
+- Tes baru: `tests/security-redirect.test.ts`, `security-headers.test.ts`, `security-login.test.ts`, `sql-login-limit.test.ts` (SQL asli di PGlite), `security-billing.test.ts`, `security-webhook-body.test.ts`, `security-cookie.test.ts`, plus tambahan di `checkout-notice.test.ts`.
+- Hasil: `npx vitest run` = 148 tes lulus (15 file), `npx tsc --noEmit` bersih, `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN= npm run build` sukses. Port 3000 sudah dinyalakan ulang dengan override yang sama.
+- Saya tidak mengubah `.env.local`, Dockerfile, docker-compose, `.env.example`, wrangler, atau `supabase/config.toml`.
+
+Next: MERCY (migration lokal + env), lalu owner (kunci Paddle, Gemini, Turnstile), lalu LAMBANG untuk cek ulang.
+
 ## [CODER] 2026-12-19
 
 Selesai:
+- Perbaikan kecil dari tes ulang QA (Shafira):
+  1. Halaman /pricing?checkout=success tidak lagi menampilkan "Thank you" hanya karena alamatnya diketik. Ucapan terima kasih muncul hanya kalau plan user di database memang sudah Pro. Kalau user login tapi belum Pro, muncul "Confirming your payment…" dan halaman mengecek ulang 5 kali (tiap 3 detik), karena webhook Paddle bisa telat beberapa detik. Kalau masih belum Pro: "Payment not confirmed yet. Refresh in a minute or contact us." Pengunjung yang belum login tidak melihat pesan apa pun.
+  2. Ada ikon tab browser (favicon): label gantung dengan lubang kuning marigold, sama seperti logo di menu atas (`src/app/icon.svg`). Catatan: Next.js melayaninya di /icon.svg lewat tag `<link rel="icon">`; /favicon.ico sendiri tetap 404, tapi browser memakai tag tersebut.
+  - Tes: `tests/checkout-notice.test.ts`. Kasus "login tapi belum Pro" belum dicoba di browser karena Supabase lokal belum tersambung ke port 3000; yang sudah dicek di port 3000: tanpa login tidak ada pesan, ikon tampil.
+- Perbaikan 5 bug dari QA (apa yang dirasakan user):
+  1. Internet putus saat menekan "Email me a sign-in link": halaman tidak lagi kosong. Muncul pesan di bawah form ("We could not reach ListingSpark. Check your internet connection and try again."), email yang sudah diketik tetap ada, dan tinggal tekan lagi setelah internet kembali.
+  2. Refresh saat atau sesudah generate: hasil terakhir disimpan di server. Setelah reload, user yang login langsung melihat "Your last result" berisi judul, tag, dan deskripsi terakhirnya. Jatah tetap terpakai (tidak dikembalikan) dan aturan kuota tidak diubah. Butuh migration baru (lihat Permintaan ke DEVOPS). Sebelum migration dijalankan, fitur ini diam saja dan halaman tetap normal.
+  3. Login error tidak lagi menghapus email. Email tetap ada untuk semua pesan error, termasuk "Sign-in is not set up yet" dan "Too many sign-in emails".
+  4. Halaman 404 sekarang memakai desain aplikasi: menu atas, footer, judul "We could not find that page", pesan singkat, dan tombol "Back to ListingSpark". Judul tab: "Page not found | ListingSpark".
+  5. Error dari server (5xx, halaman HTML, jawaban aneh) sekarang menampilkan "Something went wrong on our side. Please try again." Pesan "check your internet" hanya muncul kalau koneksi memang putus.
+- Webhook pembayaran (`/api/webhooks/billing`) sekarang menjawab dengan status yang benar:
+  - 401: header `Paddle-Signature` tidak ada, salah, atau sudah kedaluwarsa (lebih dari 5 menit).
+  - 400: isi kabar rusak (bukan JSON, kosong, atau tanpa `event_type`).
+  - 500: hanya kalau `PADDLE_WEBHOOK_SECRET` belum diisi (atau database belum tersambung). Server menulis log jelas, misalnya "Paddle webhook: PADDLE_WEBHOOK_SECRET is not set, so the event cannot be verified.", tanpa menulis nilai rahasianya.
+  - Sebelumnya POST kosong tanpa tanda tangan mendapat 500.
 - Aplikasi ListingSpark v1 sudah dibuat. Penjual Etsy mengisi info produk, lalu AI (Gemini) membuat judul, 13 tag, dan deskripsi. Tampilan dalam bahasa Inggris dan enak dipakai di HP.
 - Tampilan sudah memakai desain Fauzy (folder `design\listingspark`): warna, huruf, form "About your item", panel hasil dengan 6 keadaan (kosong, sedang menulis, berhasil, error layanan, kuota AI habis, limit harian), tombol salin judul/tag/deskripsi, dan halaman harga. Semua logika tetap buatan saya dan tersambung ke server sungguhan.
 - Keputusan PM yang sudah diterapkan:
@@ -29,7 +95,8 @@ Selesai:
 - Kalau Gemini sibuk (error 429 sementara), user melihat "Our AI is busy, try again in a few minutes." Kalau kuota harian Gemini habis untuk semua user, user melihat pesan terpisah "out of AI capacity for today, come back after 00:00 UTC" (sesuai desain).
 - Kalau kredit/billing Gemini habis (HTTP 402, "prepayment credits are depleted", seperti key pemilik sekarang), user melihat "Our AI isn't set up yet. Please try again later." dan bukan "AI busy", karena menunggu tidak akan memperbaikinya. Pemilik perlu isi kredit di AI Studio.
 - Field baru "Material" (opsional) sesuai desain, ikut dikirim ke AI.
-- 51 tes otomatis lulus. `npm run build` lulus.
+- 71 tes otomatis lulus. `npm run build` lulus.
+- Bug 1, 2, 3, 5 dan webhook 401/500 sudah dicoba di dev server port 3000 (browser + curl). Bug 4 baru lulus di tes (tes kode + tes SQL di PGlite), belum di port 3000: tabel `last_results` belum ada di Supabase lokal, dan server port 3000 tampaknya tidak punya `SUPABASE_SECRET_KEY`, jadi generate tidak bisa jalan di sana.
 - Preview lokal sedang jalan di http://localhost:3000 (tanpa kunci API).
 
 Belum:
@@ -40,9 +107,19 @@ Belum:
 - File wrangler (konfigurasi Cloudflare) tidak saya buat karena itu bagian Mercy. Build Cloudflare saat ini hanya jalan dengan tambahan `--skipWranglerConfigCheck`.
 
 Cek SELESAI JIKA:
-- [ ] generate menghasilkan judul, 13 tag, dan deskripsi. Cara cek: isi `.env`, jalankan `npm run dev`, buka http://localhost:3000, isi "What are you selling?", tekan "Write my listing", login lewat email, lalu tekan lagi. Harus keluar judul, 13 tag, dan deskripsi. (Lulus dengan AI palsu di tes; belum dengan Gemini asli. Butuh GEMINI_API_KEY dan project Supabase.)
-- [ ] percobaan ke-4 dalam sehari muncul pesan "limit habis". Cara cek: dengan akun Free, generate 4 kali. Yang ke-4 harus muncul "Daily limit reached (3/3). Upgrade to Pro for unlimited." dan tombol upgrade. (Lulus di tes dengan data palsu dan SQL asli di PGlite; belum di Supabase asli.)
-- [ ] pembayaran test Paddle (sandbox) bikin user jadi Pro. Lihat "Cara tes dengan akun sandbox Paddle" di bawah. (Tanda tangan webhook dan perubahan Free/Pro lulus di tes palsu; belum dengan akun sandbox Paddle asli.)
+- Status cek dengan layanan asli (2026-12-19): ketiganya BELUM bisa dicoba, karena isi `.env.local` belum benar (lihat "Masalah di .env.local" di bawah daftar ini). Tidak ada kode yang diubah.
+- [ ] generate menghasilkan judul, 13 tag, dan deskripsi. Cara cek: isi `.env`, jalankan `npm run dev`, buka http://localhost:3000, isi "What are you selling?", tekan "Write my listing", login lewat email, lalu tekan lagi. Harus keluar judul, 13 tag, dan deskripsi. (Lulus dengan AI palsu di tes; belum dengan Gemini asli. Butuh GEMINI_API_KEY dan project Supabase.) TERHALANG: key Gemini yang baru tetap ditolak Google dengan HTTP 402 "prepayment credits are depleted" (dicoba 2 kali lewat kode generate aplikasi). Selain itu Supabase di `.env.local` menunjuk ke project online, bukan Supabase lokal Mercy.
+- [ ] percobaan ke-4 dalam sehari muncul pesan "limit habis". Cara cek: dengan akun Free, generate 4 kali. Yang ke-4 harus muncul "Daily limit reached (3/3). Upgrade to Pro for unlimited." dan tombol upgrade. (Lulus di tes dengan data palsu dan SQL asli di PGlite; belum di Supabase asli.) TERHALANG: butuh login dan database. Supabase di `.env.local` menunjuk ke project online (*.supabase.co), jadi bagian Supabase saya hentikan sesuai instruksi (migration di sana tugas DevOps).
+- [ ] pembayaran test Paddle (sandbox) bikin user jadi Pro. Lihat "Cara tes dengan akun sandbox Paddle" di bawah. (Tanda tangan webhook dan perubahan Free/Pro lulus di tes palsu; belum dengan akun sandbox Paddle asli.) TERHALANG: `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN` berisi API key rahasia (`pdl_sdbx_...`), bukan client token `test_...`, dan `NEXT_PUBLIC_PADDLE_PRICE_ID_PRO` berisi id produk (`pro_...`), bukan id harga (`pri_...`). Checkout tidak bisa dibuka dengan nilai itu. Butuh juga login (Supabase).
+
+Masalah di .env.local (hanya nama, tanpa nilai; pemilik yang memperbaiki):
+- `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN` berisi API key rahasia Paddle sandbox (`pdl_sdbx_...`). Semua `NEXT_PUBLIC_*` dikirim ke browser, dan dev server port 3000 sempat memasukkannya ke file JavaScript yang bisa diunduh lewat tunnel Mercy. Saya sudah mematikan server itu, menghapus cache `.next/dev`, dan menyalakan ulang dengan nilai ini dikosongkan. Key itu harus DIGANTI (rotate) di dashboard Paddle sandbox. Isi yang benar: client-side token `test_...` (Developer tools → Authentication → Client-side tokens).
+- `NEXT_PUBLIC_PADDLE_PRICE_ID_PRO` berisi id produk (`pro_...`). Isi yang benar: id harga `pri_...` dari harga $9/bulan.
+- `NEXT_PUBLIC_SUPABASE_URL` menunjuk ke project Supabase online. Untuk tes lokal isi `http://127.0.0.1:54321` dengan key Supabase lokal Mercy. Kalau memang mau pakai project online, DevOps harus menjalankan keempat migration di sana dulu.
+- `GEMINI_API_KEY`: key baru tetap HTTP 402 (kredit prepayment habis). Perlu key dari project AI Studio yang benar-benar free tier, atau isi kredit.
+- `GEMINI_MODEL` tidak ada (boleh, bawaan `gemini-3.5-flash-lite`).
+- `SUPABASE_API_KEY` nama lama yang tidak dibaca kode; boleh dihapus.
+- `PADDLE_WEBHOOK_SECRET` ada. Belum bisa dibuktikan dengan webhook Paddle asli karena checkout belum bisa jalan.
 
 Cara tes dengan akun sandbox Paddle (uang tidak sungguhan):
 1. Pemilik membuat akun sandbox Paddle. Akun sandbox terpisah dari akun asli. Daftarnya lewat halaman sandbox di developer.paddle.com.
@@ -86,6 +163,8 @@ Permintaan ke DEVOPS (Mercy):
   1. `supabase/migrations/20261219000000_listingspark_init.sql`: tabel profiles + daily_usage, RLS, fungsi consume_generation / refund_generation / usage_status, trigger buat profile saat user daftar.
   2. `supabase/migrations/20261219010000_pro_daily_cap.sql`: mengganti consume_generation agar punya batas harian Pro (parameter `p_pro_limit`, bawaan 200).
   3. `supabase/migrations/20261219020000_billing_provider_neutral.sql` (BARU): kolom `ls_customer_id`/`ls_subscription_id` diganti nama jadi `billing_customer_id`/`billing_subscription_id`, ditambah `pro_until` dan `billing_event_at`. Tolong jalankan di Supabase lokal juga.
+  4. `supabase/migrations/20261219030000_last_result.sql` (BARU, untuk bug 4): tabel `last_results` (satu baris per user, hasil terakhir). RLS menyala, user hanya bisa membaca miliknya; tulis lewat service role. Tolong jalankan di Supabase lokal (dan nanti di staging/production).
+- Dev server port 3000 butuh `SUPABASE_SECRET_KEY` supaya generate dan "Your last result" bisa dicoba di sana.
 - Build Cloudflare: `npx opennextjs-cloudflare build` (lalu `npx opennextjs-cloudflare deploy`). Butuh wrangler.jsonc: `main: ".open-next/worker.js"`, `assets: { directory: ".open-next/assets", binding: "ASSETS" }`, `compatibility_flags: ["nodejs_compat", "global_fetch_strictly_public"]`, `compatibility_date` minimal `2024-09-23`. Saya sudah membuat `open-next.config.ts` versi minimum (`defineCloudflareConfig({})`) supaya build jalan; silakan ambil alih.
 - Supabase Auth: tambahkan `<NEXT_PUBLIC_SITE_URL>/auth/callback` dan `http://localhost:3000/auth/callback` ke Redirect URLs; Site URL = alamat situs.
 - Paddle: webhook ke `<NEXT_PUBLIC_SITE_URL>/api/webhooks/billing`. Event: lihat "Cara tes dengan akun sandbox Paddle" di atas. Untuk production, domain situs harus disetujui Paddle dulu.
@@ -108,7 +187,8 @@ Teknis:
   - `supabase/migrations/*.sql`, `tests/*.test.ts` + `tests/fakes/*`.
 - Cara jalan: `npm install`, buat `.env` berisi env var di atas, `npm run dev` → http://localhost:3000.
 - Preview tanpa kunci (`npm run dev`): /, /pricing, /login, /terms, /privacy tampil (dicek: semua 200 dan dicek di browser). Bisa: lihat form, contoh hasil, salin contoh, lihat harga dan halaman legal; menekan "Write my listing" memunculkan kotak login dan catatan tetap tersimpan setelah reload. Tidak bisa: login, generate sungguhan, checkout (butuh kunci).
-- Cara tes: `npm test` (51 tes, tanpa kunci asli), `npm run lint` (tsc), `npm run build`.
+- Perbaikan QA: `src/lib/fetch-result.ts` (bedakan internet putus vs error server), `src/app/login/LoginForm.tsx`, `src/app/not-found.tsx`, `src/lib/listing/last-result.ts` + `generate-for-user.ts` (simpan hasil terakhir, best-effort), `src/lib/billing/webhook.ts` (urutan status 401/500/400). Tes: `tests/qa-fixes.test.ts`, `tests/billing.test.ts`, `tests/sql-limit.test.ts`.
+- Cara tes: `npm test` (71 tes, tanpa kunci asli), `npm run lint` (tsc), `npm run build`.
 - Cek build Cloudflare tanpa wrangler: `npx opennextjs-cloudflare build --skipWranglerConfigCheck`.
 
 Next: QA
@@ -167,10 +247,10 @@ Next: KATHLINE — CI staging (tanpa deploy prod otomatis):
 1. `npm ci` → `npm run lint` → `npm test`.
 2. `npm run db:push:staging` (dry-run), lalu dengan `-- --apply` setelah review.
 3. `npm run deploy:staging` (= `node scripts/deploy.mjs staging`).
-- GitHub environment `staging` — secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SUPABASE_DB_URL` (session pooler URL project staging); variables (tidak rahasia): `SUPABASE_PROJECT_REF`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_APP_ENV=staging`, `NEXT_PUBLIC_PADDLE_ENV=sandbox`, `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN` (token sandbox `test_...`), `NEXT_PUBLIC_PADDLE_PRICE_ID_PRO`. JANGAN taruh `SUPABASE_PROD_PROJECT_REF`, `SUPABASE_ACCESS_TOKEN` atau `CONFIRM_PRODUCTION_*` di staging: skrip staging menolak jalan kalau ada.
-- GitHub environment `production` (nanti, dengan required reviewer): secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SUPABASE_DB_URL` (project prod); variables `SUPABASE_PROJECT_REF`, `SUPABASE_PROD_PROJECT_REF` (= ref prod, hanya di sini), opsional `SUPABASE_STAGING_PROJECT_REF`, plus `NEXT_PUBLIC_*` (termasuk `NEXT_PUBLIC_PADDLE_ENV=production` dan token/price live).
+- GitHub environment `staging` — secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SUPABASE_DB_URL` (session pooler URL project staging); variables (tidak rahasia): `SUPABASE_PROJECT_REF`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_APP_ENV=staging`, `NEXT_PUBLIC_PADDLE_ENV=sandbox`, `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN` (token sandbox `test_...`), `NEXT_PUBLIC_PADDLE_PRICE_ID_PRO`, opsional `NEXT_PUBLIC_TURNSTILE_SITE_KEY`. `NEXT_PUBLIC_SITE_URL` WAJIB dan harus `https://listingspark-staging.<acct>.workers.dev` (guard deploy menolak kosong, http, localhost, atau URL worker lain). JANGAN taruh `SUPABASE_PROD_PROJECT_REF`, `SUPABASE_ACCESS_TOKEN` atau `CONFIRM_PRODUCTION_*` di staging: skrip staging menolak jalan kalau ada.
+- GitHub environment `production` (nanti, dengan required reviewer): secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SUPABASE_DB_URL` (project prod); variables `SUPABASE_PROJECT_REF`, `SUPABASE_PROD_PROJECT_REF` (= ref prod, hanya di sini), opsional `SUPABASE_STAGING_PROJECT_REF`, plus `NEXT_PUBLIC_*` (termasuk `NEXT_PUBLIC_PADDLE_ENV=production`, token/price live, opsional `NEXT_PUBLIC_TURNSTILE_SITE_KEY`). `NEXT_PUBLIC_SITE_URL` WAJIB, https, bukan localhost/127.0.0.1, bukan `*.trycloudflare.com`, bukan URL staging; guard menolak build/deploy kalau salah. Worker `listingspark`: secret sama seperti staging, plus opsional `TURNSTILE_SECRET_KEY`.
 - Catatan isolasi: token Cloudflare berlaku untuk seluruh akun (tidak bisa dibatasi per Worker). Skrip deploy mengunci nama Worker per target; untuk isolasi penuh pakai akun Cloudflare gratis terpisah untuk staging (keputusan PM/owner).
-- Cloudflare Worker `listingspark-staging` (`wrangler secret put <NAME> --env staging`): `SUPABASE_SECRET_KEY`, `GEMINI_API_KEY`, `PADDLE_WEBHOOK_SECRET`; opsional `GEMINI_MODEL`, `PRO_DAILY_CAP`.
+- Cloudflare Worker `listingspark-staging` (`wrangler secret put <NAME> --env staging`): `SUPABASE_SECRET_KEY`, `GEMINI_API_KEY`, `PADDLE_WEBHOOK_SECRET`; opsional `GEMINI_MODEL`, `PRO_DAILY_CAP`, `TURNSTILE_SECRET_KEY` (hanya berguna bersama `NEXT_PUBLIC_TURNSTILE_SITE_KEY`; jangan pernah sebagai `NEXT_PUBLIC_*`).
 - Supabase staging: Auth Site URL = URL workers.dev staging, Redirect URLs `<site>/**`. Paddle sandbox: notification destination → `POST <site>/api/webhooks/billing` (event `subscription.*`), secret-nya jadi `PADDLE_WEBHOOK_SECRET`. Guard staging menolak `NEXT_PUBLIC_PADDLE_ENV` selain `sandbox` dan token `live_`.
 
 ## [KATHLINE] 2026-12-19

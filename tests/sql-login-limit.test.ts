@@ -1,0 +1,116 @@
+/** Runs the real login rate-limit migration on PGlite (Postgres in WASM). */
+import { readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+import { PGlite } from "@electric-sql/pglite";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+const MIGRATIONS = path.resolve(__dirname, "../supabase/migrations");
+const T0 = "2026-12-19T10:00:00Z";
+const E1 = "e".repeat(64);
+const E2 = "f".repeat(64);
+const IP1 = "a".repeat(64);
+const IP2 = "b".repeat(64);
+
+let db: PGlite;
+
+async function attempt(email: string, ip: string | null, at = T0): Promise<string> {
+  const r = await db.query<{ r: string }>(
+    "select public.consume_login_attempt($1, $2, p_now => $3::timestamptz) as r",
+    [email, ip, at],
+  );
+  return r.rows[0].r;
+}
+
+const plus = (minutes: number) => new Date(Date.parse(T0) + minutes * 60_000).toISOString();
+
+beforeAll(async () => {
+  db = new PGlite();
+  await db.exec(`
+    create role anon; create role authenticated; create role service_role;
+    create schema auth;
+    create table auth.users (id uuid primary key);
+    create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
+  `);
+  for (const f of readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).sort()) {
+    await db.exec(readFileSync(path.join(MIGRATIONS, f), "utf8"));
+  }
+}, 60000);
+
+afterAll(async () => {
+  await db?.close();
+});
+
+describe("consume_login_attempt (audit #4, real SQL)", () => {
+  it("allows 3 emails per address in 15 minutes, then blocks", async () => {
+    expect(await attempt(E1, IP1)).toBe("ok");
+    expect(await attempt(E1, IP1, plus(1))).toBe("ok");
+    expect(await attempt(E1, IP1, plus(2))).toBe("ok");
+    expect(await attempt(E1, IP1, plus(3))).toBe("email");
+    expect(await attempt(E1, IP1, plus(14))).toBe("email");
+  });
+
+  it("lets the address in again once the window has passed", async () => {
+    expect(await attempt(E1, IP1, plus(15.5))).toBe("ok");
+  });
+
+  it("blocked tries are not stored, so they do not extend the wait", async () => {
+    const r = await db.query<{ n: number }>(
+      "select count(*)::int as n from public.login_attempts where kind = 'email' and key_hash = $1",
+      [E1],
+    );
+    expect(r.rows[0].n).toBe(4);
+  });
+
+  it("allows 10 per IP per hour across different emails", async () => {
+    for (let i = 0; i < 10; i++) {
+      const email = i.toString(16).padStart(64, "0");
+      expect(await attempt(email, IP2, plus(20 + i))).toBe("ok");
+    }
+    expect(await attempt(E2, IP2, plus(40))).toBe("ip");
+    expect(await attempt(E2, IP2, plus(81))).toBe("ok");
+  });
+
+  it("works without an IP (email limit only)", async () => {
+    const e = "c".repeat(64);
+    expect(await attempt(e, null)).toBe("ok");
+    expect(await attempt(e, null)).toBe("ok");
+    expect(await attempt(e, null)).toBe("ok");
+    expect(await attempt(e, null)).toBe("email");
+  });
+
+  it("rejects a missing or too short hash", async () => {
+    await expect(attempt("", IP1)).rejects.toThrow(/email hash required/);
+    await expect(attempt("plain@mail.com", IP1)).rejects.toThrow();
+  });
+
+  it("stores only hashes, never emails or IPs", async () => {
+    const r = await db.query<{ n: number }>(
+      "select count(*)::int as n from public.login_attempts where key_hash !~ '^[0-9a-f]{64}$'",
+    );
+    expect(r.rows[0].n).toBe(0);
+  });
+
+  it("deletes rows older than a day", async () => {
+    expect(await attempt(E2, null, "2026-12-21T10:00:00Z")).toBe("ok");
+    const r = await db.query<{ n: number }>(
+      "select count(*)::int as n from public.login_attempts where attempted_at < '2026-12-20T10:00:00Z'",
+    );
+    expect(r.rows[0].n).toBe(0);
+  });
+
+  it("is callable by service_role only, and the table has RLS on", async () => {
+    const grants = await db.query<{ grantee: string }>(
+      `select grantee from information_schema.routine_privileges
+        where routine_name = 'consume_login_attempt' and privilege_type = 'EXECUTE'`,
+    );
+    const who = grants.rows.map((g) => g.grantee);
+    expect(who).toContain("service_role");
+    expect(who).not.toContain("anon");
+    expect(who).not.toContain("authenticated");
+    expect(who).not.toContain("PUBLIC");
+    const rls = await db.query<{ on: boolean }>(
+      "select relrowsecurity as on from pg_class where relname = 'login_attempts'",
+    );
+    expect(rls.rows[0].on).toBe(true);
+  });
+});

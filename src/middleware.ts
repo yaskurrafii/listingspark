@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { hardenSessionCookie } from "@/lib/supabase/cookie-options";
 
 // Refreshes the Supabase session cookie on each request (standard @supabase/ssr pattern).
 // Kept as Edge middleware: OpenNext Cloudflare's Node.js `proxy.ts` support is experimental.
@@ -15,7 +16,7 @@ export async function middleware(request: NextRequest) {
       setAll(cookiesToSet, headers) {
         for (const { name, value } of cookiesToSet) request.cookies.set(name, value);
         response = NextResponse.next({ request });
-        for (const { name, value, options } of cookiesToSet) response.cookies.set(name, value, options);
+        for (const { name, value, options } of cookiesToSet) response.cookies.set(name, value, hardenSessionCookie(options));
         for (const [k, v] of Object.entries(headers ?? {})) response.headers.set(k, v);
       },
     },

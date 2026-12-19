@@ -104,8 +104,12 @@ export function parsePaddleEvent(rawBody: string): ParsedWebhook {
   } catch {
     return { kind: "invalid", message: "Invalid JSON" };
   }
-  const eventType = typeof event?.event_type === "string" ? event.event_type : "";
-  if (!SUBSCRIPTION_EVENTS.has(eventType)) return { kind: "ignored", eventType: eventType || "unknown" };
+  // Every Paddle notification is a JSON object with an event_type; anything else is malformed.
+  if (!event || typeof event !== "object" || Array.isArray(event) || typeof event.event_type !== "string" || !event.event_type) {
+    return { kind: "invalid", message: "Missing event_type" };
+  }
+  const eventType = event.event_type;
+  if (!SUBSCRIPTION_EVENTS.has(eventType)) return { kind: "ignored", eventType };
 
   const sub = event.data ?? {};
   const subscriptionId = typeof sub.id === "string" ? sub.id : "";
@@ -140,6 +144,7 @@ export function parsePaddleEvent(rawBody: string): ParsedWebhook {
 export const paddleWebhook: WebhookProvider = {
   name: "Paddle",
   signatureHeader: "paddle-signature",
+  secretEnvName: "PADDLE_WEBHOOK_SECRET",
   secret: () => serverEnv.paddleWebhookSecret(),
   verify: verifyPaddleSignature,
   parse: parsePaddleEvent,

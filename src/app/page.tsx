@@ -1,4 +1,5 @@
 import { Generator } from "@/components/Generator";
+import { createSupabaseLastResultStore, type LastResult } from "@/lib/listing/last-result";
 import { createSupabaseAdminClient, getCurrentUser } from "@/lib/supabase/server";
 import { createSupabaseUsageStore } from "@/lib/usage/supabase-store";
 import type { UsageResult } from "@/lib/usage/types";
@@ -6,12 +7,19 @@ import type { UsageResult } from "@/lib/usage/types";
 export default async function HomePage() {
   const user = await getCurrentUser();
   let usage: UsageResult | null = null;
+  let lastResult: LastResult | null = null;
   const admin = user ? createSupabaseAdminClient() : null;
   if (user && admin) {
     try {
       usage = await createSupabaseUsageStore(admin).status(user.id);
     } catch {
       usage = null;
+    }
+    try {
+      lastResult = await createSupabaseLastResultStore(admin).load(user.id);
+    } catch {
+      // Not migrated yet, or the database is down: the page still works, just without the saved result.
+      lastResult = null;
     }
   }
 
@@ -25,7 +33,7 @@ export default async function HomePage() {
             limits, ready to copy into your listing.
           </p>
         </section>
-        <Generator signedIn={Boolean(user)} initialUsage={usage} />
+        <Generator signedIn={Boolean(user)} initialUsage={usage} lastResult={lastResult} />
       </div>
 
       <section className="limits" aria-labelledby="limits-title">

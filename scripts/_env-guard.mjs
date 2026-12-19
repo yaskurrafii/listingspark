@@ -99,6 +99,43 @@ export function assertDbUrl(targetName) {
   if (!matches) fail(`SUPABASE_DB_URL does not belong to project ${ref}. Refusing.`);
 }
 
+// NEXT_PUBLIC_SITE_URL is baked into the build and used for magic-link and
+// checkout return links. Staging and production both need a real https origin;
+// production must never point at a local host, a temporary tunnel or staging.
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]", "host.docker.internal"]);
+
+export function assertSiteUrl(targetName) {
+  const raw = (process.env.NEXT_PUBLIC_SITE_URL ?? "").trim();
+  if (!raw) fail(`${targetName} needs NEXT_PUBLIC_SITE_URL (magic-link login is off without it).`);
+  let u;
+  try {
+    u = new URL(raw);
+  } catch {
+    fail(`NEXT_PUBLIC_SITE_URL is not a valid URL (${raw}).`);
+  }
+  if (u.protocol !== "https:") fail(`${targetName} needs an https:// NEXT_PUBLIC_SITE_URL (got ${u.protocol}//).`);
+  const host = u.hostname.toLowerCase();
+  if (LOCAL_HOSTS.has(host) || host.endsWith(".localhost") || /^127\./.test(host)) {
+    fail(`${targetName} NEXT_PUBLIC_SITE_URL points to a local host (${host}).`);
+  }
+  if ((u.pathname !== "/" && u.pathname !== "") || u.search || u.hash) {
+    fail("NEXT_PUBLIC_SITE_URL must be a bare origin like https://example.com (no path, query or hash).");
+  }
+  if (host.endsWith(".workers.dev")) {
+    const worker = host.split(".")[0];
+    const expected = TARGETS[targetName].worker;
+    if (worker !== expected) {
+      fail(`NEXT_PUBLIC_SITE_URL is the workers.dev URL of "${worker}", but ${targetName} deploys "${expected}".`);
+    }
+  }
+  if (targetName === "production") {
+    if (host === "trycloudflare.com" || host.endsWith(".trycloudflare.com")) {
+      fail("Production NEXT_PUBLIC_SITE_URL cannot be a temporary trycloudflare.com tunnel.");
+    }
+    if (/(^|[.-])staging([.-]|$)/.test(host)) fail(`Production NEXT_PUBLIC_SITE_URL looks like staging (${host}).`);
+  }
+}
+
 export function requireProdConfirmation(targetName, flag) {
   if (targetName === "production" && process.env[flag] !== "yes") {
     fail(`Production action blocked. Re-run with ${flag}=yes after staging has been verified.`);
