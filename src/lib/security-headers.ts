@@ -16,7 +16,7 @@ export const CONTENT_SECURITY_POLICY = [
 
 // Turns off browser features the app never uses. `payment` is left alone on purpose:
 // the Paddle overlay may use the Payment Request API (Apple Pay / Google Pay).
-export const PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=(), browsing-topics=()";
+export const PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=()";
 
 export const HSTS = "max-age=63072000; includeSubDomains";
 
