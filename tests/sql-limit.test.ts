@@ -109,3 +109,26 @@ describe("consume_generation (real SQL on PGlite)", () => {
     expect(s.rows[0].ok).toBe(true);
   });
 });
+
+describe("last_results table (real SQL on PGlite)", () => {
+  it("keeps one row per user, overwritten by the newest result", async () => {
+    const upsert = `insert into public.last_results (user_id, product, listing) values ($1, $2, $3)
+      on conflict (user_id) do update set product = excluded.product, listing = excluded.listing, created_at = now()`;
+    await db.query(upsert, [U1, "mug", JSON.stringify({ title: "A", tags: [], description: "d" })]);
+    await db.query(upsert, [U1, "apron", JSON.stringify({ title: "B", tags: [], description: "d" })]);
+    const r = await db.query<{ product: string; title: string }>(
+      "select product, listing->>'title' as title from public.last_results where user_id = $1",
+      [U1],
+    );
+    expect(r.rows).toEqual([{ product: "apron", title: "B" }]);
+  });
+
+  it("has row level security on, with a read-own policy and no write policies", async () => {
+    const rls = await db.query<{ on: boolean }>(
+      "select relrowsecurity as on from pg_class where oid = 'public.last_results'::regclass",
+    );
+    expect(rls.rows[0].on).toBe(true);
+    const p = await db.query<{ cmd: string }>("select cmd from pg_policies where tablename = 'last_results'");
+    expect(p.rows.map((x) => x.cmd)).toEqual(["SELECT"]);
+  });
+});

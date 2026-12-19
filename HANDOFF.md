@@ -1,6 +1,17 @@
 ## [CODER] 2026-12-19
 
 Selesai:
+- Perbaikan 5 bug dari QA (apa yang dirasakan user):
+  1. Internet putus saat menekan "Email me a sign-in link": halaman tidak lagi kosong. Muncul pesan di bawah form ("We could not reach ListingSpark. Check your internet connection and try again."), email yang sudah diketik tetap ada, dan tinggal tekan lagi setelah internet kembali.
+  2. Refresh saat atau sesudah generate: hasil terakhir disimpan di server. Setelah reload, user yang login langsung melihat "Your last result" berisi judul, tag, dan deskripsi terakhirnya. Jatah tetap terpakai (tidak dikembalikan) dan aturan kuota tidak diubah. Butuh migration baru (lihat Permintaan ke DEVOPS). Sebelum migration dijalankan, fitur ini diam saja dan halaman tetap normal.
+  3. Login error tidak lagi menghapus email. Email tetap ada untuk semua pesan error, termasuk "Sign-in is not set up yet" dan "Too many sign-in emails".
+  4. Halaman 404 sekarang memakai desain aplikasi: menu atas, footer, judul "We could not find that page", pesan singkat, dan tombol "Back to ListingSpark". Judul tab: "Page not found | ListingSpark".
+  5. Error dari server (5xx, halaman HTML, jawaban aneh) sekarang menampilkan "Something went wrong on our side. Please try again." Pesan "check your internet" hanya muncul kalau koneksi memang putus.
+- Webhook pembayaran (`/api/webhooks/billing`) sekarang menjawab dengan status yang benar:
+  - 401: header `Paddle-Signature` tidak ada, salah, atau sudah kedaluwarsa (lebih dari 5 menit).
+  - 400: isi kabar rusak (bukan JSON, kosong, atau tanpa `event_type`).
+  - 500: hanya kalau `PADDLE_WEBHOOK_SECRET` belum diisi (atau database belum tersambung). Server menulis log jelas, misalnya "Paddle webhook: PADDLE_WEBHOOK_SECRET is not set, so the event cannot be verified.", tanpa menulis nilai rahasianya.
+  - Sebelumnya POST kosong tanpa tanda tangan mendapat 500.
 - Aplikasi ListingSpark v1 sudah dibuat. Penjual Etsy mengisi info produk, lalu AI (Gemini) membuat judul, 13 tag, dan deskripsi. Tampilan dalam bahasa Inggris dan enak dipakai di HP.
 - Tampilan sudah memakai desain Fauzy (folder `design\listingspark`): warna, huruf, form "About your item", panel hasil dengan 6 keadaan (kosong, sedang menulis, berhasil, error layanan, kuota AI habis, limit harian), tombol salin judul/tag/deskripsi, dan halaman harga. Semua logika tetap buatan saya dan tersambung ke server sungguhan.
 - Keputusan PM yang sudah diterapkan:
@@ -29,7 +40,8 @@ Selesai:
 - Kalau Gemini sibuk (error 429 sementara), user melihat "Our AI is busy, try again in a few minutes." Kalau kuota harian Gemini habis untuk semua user, user melihat pesan terpisah "out of AI capacity for today, come back after 00:00 UTC" (sesuai desain).
 - Kalau kredit/billing Gemini habis (HTTP 402, "prepayment credits are depleted", seperti key pemilik sekarang), user melihat "Our AI isn't set up yet. Please try again later." dan bukan "AI busy", karena menunggu tidak akan memperbaikinya. Pemilik perlu isi kredit di AI Studio.
 - Field baru "Material" (opsional) sesuai desain, ikut dikirim ke AI.
-- 51 tes otomatis lulus. `npm run build` lulus.
+- 66 tes otomatis lulus. `npm run build` lulus.
+- Bug 1, 2, 3, 5 dan webhook 401/500 sudah dicoba di dev server port 3000 (browser + curl). Bug 4 baru lulus di tes (tes kode + tes SQL di PGlite), belum di port 3000: tabel `last_results` belum ada di Supabase lokal, dan server port 3000 tampaknya tidak punya `SUPABASE_SECRET_KEY`, jadi generate tidak bisa jalan di sana.
 - Preview lokal sedang jalan di http://localhost:3000 (tanpa kunci API).
 
 Belum:
@@ -86,6 +98,8 @@ Permintaan ke DEVOPS (Mercy):
   1. `supabase/migrations/20261219000000_listingspark_init.sql`: tabel profiles + daily_usage, RLS, fungsi consume_generation / refund_generation / usage_status, trigger buat profile saat user daftar.
   2. `supabase/migrations/20261219010000_pro_daily_cap.sql`: mengganti consume_generation agar punya batas harian Pro (parameter `p_pro_limit`, bawaan 200).
   3. `supabase/migrations/20261219020000_billing_provider_neutral.sql` (BARU): kolom `ls_customer_id`/`ls_subscription_id` diganti nama jadi `billing_customer_id`/`billing_subscription_id`, ditambah `pro_until` dan `billing_event_at`. Tolong jalankan di Supabase lokal juga.
+  4. `supabase/migrations/20261219030000_last_result.sql` (BARU, untuk bug 4): tabel `last_results` (satu baris per user, hasil terakhir). RLS menyala, user hanya bisa membaca miliknya; tulis lewat service role. Tolong jalankan di Supabase lokal (dan nanti di staging/production).
+- Dev server port 3000 butuh `SUPABASE_SECRET_KEY` supaya generate dan "Your last result" bisa dicoba di sana.
 - Build Cloudflare: `npx opennextjs-cloudflare build` (lalu `npx opennextjs-cloudflare deploy`). Butuh wrangler.jsonc: `main: ".open-next/worker.js"`, `assets: { directory: ".open-next/assets", binding: "ASSETS" }`, `compatibility_flags: ["nodejs_compat", "global_fetch_strictly_public"]`, `compatibility_date` minimal `2024-09-23`. Saya sudah membuat `open-next.config.ts` versi minimum (`defineCloudflareConfig({})`) supaya build jalan; silakan ambil alih.
 - Supabase Auth: tambahkan `<NEXT_PUBLIC_SITE_URL>/auth/callback` dan `http://localhost:3000/auth/callback` ke Redirect URLs; Site URL = alamat situs.
 - Paddle: webhook ke `<NEXT_PUBLIC_SITE_URL>/api/webhooks/billing`. Event: lihat "Cara tes dengan akun sandbox Paddle" di atas. Untuk production, domain situs harus disetujui Paddle dulu.
@@ -108,7 +122,8 @@ Teknis:
   - `supabase/migrations/*.sql`, `tests/*.test.ts` + `tests/fakes/*`.
 - Cara jalan: `npm install`, buat `.env` berisi env var di atas, `npm run dev` → http://localhost:3000.
 - Preview tanpa kunci (`npm run dev`): /, /pricing, /login, /terms, /privacy tampil (dicek: semua 200 dan dicek di browser). Bisa: lihat form, contoh hasil, salin contoh, lihat harga dan halaman legal; menekan "Write my listing" memunculkan kotak login dan catatan tetap tersimpan setelah reload. Tidak bisa: login, generate sungguhan, checkout (butuh kunci).
-- Cara tes: `npm test` (51 tes, tanpa kunci asli), `npm run lint` (tsc), `npm run build`.
+- Perbaikan QA: `src/lib/fetch-result.ts` (bedakan internet putus vs error server), `src/app/login/LoginForm.tsx`, `src/app/not-found.tsx`, `src/lib/listing/last-result.ts` + `generate-for-user.ts` (simpan hasil terakhir, best-effort), `src/lib/billing/webhook.ts` (urutan status 401/500/400). Tes: `tests/qa-fixes.test.ts`, `tests/billing.test.ts`, `tests/sql-limit.test.ts`.
+- Cara tes: `npm test` (66 tes, tanpa kunci asli), `npm run lint` (tsc), `npm run build`.
 - Cek build Cloudflare tanpa wrangler: `npx opennextjs-cloudflare build --skipWranglerConfigCheck`.
 
 Next: QA

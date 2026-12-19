@@ -31,6 +31,8 @@ export interface WebhookProvider {
   name: string;
   /** Header that carries the signature (lowercase). */
   signatureHeader: string;
+  /** Env variable that holds the signing secret, named in logs (never the value). */
+  secretEnvName: string;
   /** The signing secret from env, or undefined if not set. */
   secret(): string | undefined;
   verify(rawBody: string, signature: string | null, secret: string, nowMs: number): Promise<boolean>;

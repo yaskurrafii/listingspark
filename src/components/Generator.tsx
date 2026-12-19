@@ -4,12 +4,21 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { LoginForm } from "@/app/login/LoginForm";
 import { UpgradeButton } from "@/components/UpgradeButton";
+import { NETWORK_MESSAGE, SERVER_MESSAGE, callJson } from "@/lib/fetch-result";
+import type { LastResult } from "@/lib/listing/last-result";
 import type { Listing } from "@/lib/listing/types";
 import type { UsageResult } from "@/lib/usage/types";
 
 type ApiResponse =
   | { ok: true; listing: Listing; usage: UsageResult }
   | { ok: false; code: string; message: string };
+
+function isApiResponse(v: unknown): v is ApiResponse {
+  if (!v || typeof v !== "object") return false;
+  const r = v as Record<string, unknown>;
+  if (r.ok === true) return Boolean(r.listing) && Boolean(r.usage);
+  return r.ok === false && typeof r.code === "string" && typeof r.message === "string";
+}
 
 /** The design's result states (spec.md §8), plus the example and sign-in states for signed-out visitors. */
 type ResultState =
@@ -29,7 +38,6 @@ const FIELDS = ["product", "material", "audience", "details"] as const;
 const TITLE_MAX = 140;
 const COPIED_MS = 1800;
 const NOTES_KEY = "listingspark:notes";
-const NETWORK_MESSAGE = "We could not reach ListingSpark. Check your internet connection and try again.";
 
 /** Shown to signed-out visitors so they can see what they will get before signing in. */
 const EXAMPLE: Listing = {
@@ -117,9 +125,17 @@ function QuotaLine({ usage }: { usage: UsageResult | null }) {
   );
 }
 
-export function Generator(props: { signedIn: boolean; initialUsage: UsageResult | null }) {
-  const [state, setState] = useState<ResultState>(props.signedIn ? "empty" : "example");
-  const [listing, setListing] = useState<Listing | null>(null);
+export function Generator(props: {
+  signedIn: boolean;
+  initialUsage: UsageResult | null;
+  /** The last listing saved on the server, shown after a refresh. */
+  lastResult?: LastResult | null;
+}) {
+  const saved = props.signedIn ? (props.lastResult ?? null) : null;
+  const [state, setState] = useState<ResultState>(saved ? "success" : props.signedIn ? "empty" : "example");
+  const [listing, setListing] = useState<Listing | null>(saved?.listing ?? null);
+  const [fromSaved, setFromSaved] = useState(Boolean(saved));
+  const savedProduct = saved?.product ?? "";
   const [usage, setUsage] = useState<UsageResult | null>(props.initialUsage);
   const [message, setMessage] = useState("");
   const [fieldError, setFieldError] = useState<string | null>(null);
@@ -163,23 +179,25 @@ export function Generator(props: { signedIn: boolean; initialUsage: UsageResult 
 
   async function run(input: Input) {
     lastInput.current = input;
+    setFromSaved(false);
     show("loading");
-    let data: ApiResponse | null = null;
-    try {
-      const res = await fetch("/api/generate", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(input),
-      });
-      data = (await res.json().catch(() => null)) as ApiResponse | null;
-    } catch {
-      data = null;
-    }
+    const call = await callJson<ApiResponse>(
+      () =>
+        fetch("/api/generate", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(input),
+        }),
+      isApiResponse,
+    );
 
-    if (!data) {
-      setMessage(NETWORK_MESSAGE);
+    if (call.kind !== "data") {
+      setMessage(call.kind === "network" ? NETWORK_MESSAGE : SERVER_MESSAGE);
       show("error-service");
-    } else if (data.ok) {
+      return;
+    }
+    const data = call.data;
+    if (data.ok) {
       setListing(data.listing);
       setUsage(data.usage);
       setToast("");
@@ -479,7 +497,18 @@ export function Generator(props: { signedIn: boolean; initialUsage: UsageResult 
             </div>
           )}
 
-          {state === "success" && listing && <div>{renderListing(listing)}</div>}
+          {state === "success" && listing && (
+            <div>
+              {fromSaved && (
+                <p className="example-label">
+                  <strong>Your last result</strong>
+                  {savedProduct ? <> for &quot;{savedProduct}&quot;</> : null}. We keep your latest listing, so a page
+                  refresh does not lose it.
+                </p>
+              )}
+              {renderListing(listing)}
+            </div>
+          )}
 
           {state === "error-service" && (
             <div className="notice notice--error" role="alert">
