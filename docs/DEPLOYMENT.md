@@ -8,13 +8,13 @@ Budget is $0: Cloudflare Workers free plan on `*.workers.dev`, Supabase free pla
 | | dev | staging | production |
 |---|---|---|---|
 | Runs on | your machine (`npm run dev` or `npm run docker:dev`) | Cloudflare Worker `listingspark-staging` | Cloudflare Worker `listingspark` |
-| URL | http://127.0.0.1:3000 | https://listingspark-staging.&lt;acct&gt;.workers.dev | https://listingspark.&lt;acct&gt;.workers.dev |
+| URL | native `npm run dev`: http://localhost:3000 · Docker: http://localhost:3001 | https://listingspark-staging.&lt;acct&gt;.workers.dev | https://listingspark.&lt;acct&gt;.workers.dev |
 | Database | **local** Supabase (`npx supabase start`) | Supabase project `listingspark-staging` | Supabase project `listingspark-prod` |
 | Env file (gitignored) | `.env.dev` | `.env.staging` | `.env.prod` |
 | Wrangler env | top level (`listingspark-local`, preview only) | `--env staging` | `--env production` |
 | Secrets | `.env.dev` / `.dev.vars` | `wrangler secret put … --env staging` | `wrangler secret put … --env production` |
 | Lemon Squeezy | test mode | test mode | test mode (until a paid launch is decided) |
-| Compose project / port | `listingspark-dev` / 3000 | `listingspark-staging` / 3001 | `listingspark-prod` / 3002 |
+| Compose project / port | `listingspark-dev` / 3001 | `listingspark-staging` / 3002 | `listingspark-prod` / 3003 |
 
 ### Three separate databases
 
@@ -54,16 +54,17 @@ npm run db:migrate:local  # apply new migrations to the local DB
 # either native…
 cp .env.dev .env.development.local && npm run dev   # see note below
 # …or in Docker (hot reload, runs as non-root):
-npm run docker:dev        # http://127.0.0.1:3000
+npm run docker:dev        # http://localhost:3001 (3000 is left free for native npm run dev)
 ```
 
 Note on native `npm run dev`: Next.js only auto-loads `.env`, `.env.local`,
 `.env.development`. Simplest: `cp .env.dev .env.development.local` (gitignored by
 `.env.*`). Docker mode reads `.env.dev` directly.
 
-Inside the container, server code reaches Supabase at
-`SUPABASE_URL=http://host.docker.internal:54321` while the browser keeps
-`NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321` (see HANDOFF request to CODER).
+In Docker mode the app keeps `NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321`
+(same URL for browser and server). Because 127.0.0.1 inside the container is the
+container itself, `scripts/dev-supabase-forward.mjs` runs next to `next dev` and
+relays 127.0.0.1:54321 to the host's Supabase via `host.docker.internal`.
 
 Stop: `docker compose -f docker-compose.yml -f docker-compose.dev.yml down`
 (no `-v`; volumes are kept) and `npm run db:stop` (keeps local DB data).
@@ -96,7 +97,7 @@ Config: `wrangler.jsonc` (`env.staging` → `listingspark-staging`,
 One-time per environment (person with the Cloudflare account):
 ```sh
 npx wrangler login     # or CLOUDFLARE_API_TOKEN in CI
-for s in SUPABASE_SERVICE_ROLE_KEY GEMINI_API_KEY LEMONSQUEEZY_API_KEY LEMONSQUEEZY_WEBHOOK_SECRET; do
+for s in SUPABASE_SECRET_KEY GEMINI_API_KEY LEMONSQUEEZY_CHECKOUT_URL LEMONSQUEEZY_WEBHOOK_SECRET; do
   npx wrangler secret put $s --env staging
 done
 # later, same with --env production

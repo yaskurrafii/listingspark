@@ -11,10 +11,18 @@
 # Every stage that runs code runs as the non-root `node` user (uid 1000).
 
 # Pinned base image. Bump deliberately; never use :latest.
-ARG NODE_IMAGE=node:24.13.0-alpine3.23
+# Debian slim (glibc), not alpine: next.config calls initOpenNextCloudflareForDev(),
+# which spawns Cloudflare's workerd binary during `next dev` and `next build`,
+# and workerd only ships glibc builds.
+ARG NODE_IMAGE=node:24.24.0-trixie-slim
 
 # ---------------------------------------------------------------------------
 FROM ${NODE_IMAGE} AS base
+# ca-certificates: workerd (started by initOpenNextCloudflareForDev) needs the
+# system CA store; slim images ship without it.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN chown node:node /app
@@ -51,14 +59,14 @@ ARG APP_ENV=development
 ARG NEXT_PUBLIC_APP_ENV=${APP_ENV}
 ARG NEXT_PUBLIC_SITE_URL
 ARG NEXT_PUBLIC_SUPABASE_URL
-ARG NEXT_PUBLIC_SUPABASE_ANON_KEY
+ARG NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
 # NEXT_PRIVATE_STANDALONE is the same switch OpenNext uses: it emits
 # .next/standalone without having to edit next.config.
 ENV APP_ENV=${APP_ENV} \
     NEXT_PUBLIC_APP_ENV=${NEXT_PUBLIC_APP_ENV} \
     NEXT_PUBLIC_SITE_URL=${NEXT_PUBLIC_SITE_URL} \
     NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL} \
-    NEXT_PUBLIC_SUPABASE_ANON_KEY=${NEXT_PUBLIC_SUPABASE_ANON_KEY} \
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY} \
     NODE_ENV=production \
     NEXT_PRIVATE_STANDALONE=true
 RUN npx next build && mkdir -p public
@@ -77,5 +85,5 @@ COPY --from=builder --chown=node:node /app/public ./public
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD wget -q --spider http://127.0.0.1:3000/ || exit 1
+    CMD ["node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"]
 CMD ["node", "server.js"]
