@@ -14,15 +14,16 @@ Selesai:
 - Pro ($9/bulan lewat Lemon Squeezy, mode TEST). Saat pembayaran masuk, server memeriksa tanda tangan rahasia (X-Signature). Kalau cocok, user jadi Pro. Kalau langganan berakhir (expired), user kembali ke Free.
 - Hasil AI selalu dirapikan di server: judul paling panjang 140 huruf, tepat 13 tag, tiap tag paling panjang 20 huruf.
 - Kalau Gemini sibuk (error 429 sementara), user melihat "Our AI is busy, try again in a few minutes." Kalau kuota harian Gemini habis untuk semua user, user melihat pesan terpisah "out of AI capacity for today, come back after 00:00 UTC" (sesuai desain).
+- Kalau kredit/billing Gemini habis (HTTP 402, "prepayment credits are depleted", seperti key pemilik sekarang), user melihat "Our AI isn't set up yet. Please try again later." dan bukan "AI busy", karena menunggu tidak akan memperbaikinya. Pemilik perlu isi kredit di AI Studio.
 - Field baru "Material" (opsional) sesuai desain, ikut dikirim ke AI.
-- 43 tes otomatis lulus. `npm run build` lulus.
+- 44 tes otomatis lulus. `npm run build` lulus.
 - Preview lokal sedang jalan di http://localhost:3000 (tanpa kunci API).
 
 Belum:
-- Belum dicoba dengan Gemini, Supabase, dan Lemon Squeezy yang asli, karena kuncinya belum ada di komputer ini. Semua sudah dites dengan versi palsu (fake).
+- Belum dicoba dengan Supabase dan Lemon Squeezy yang asli, karena kuncinya belum ada. Key Gemini pemilik sudah ada di `.env.local`, tapi kreditnya habis (HTTP 402), jadi generate sungguhan juga belum bisa dicoba. Semua sudah dites dengan versi palsu (fake).
 - Belum dites di Supabase lokal milik DevOps: saya cek port 54321 dan tidak ada yang jalan, jadi tidak bisa. Sebagai gantinya, file SQL (kedua migration) dijalankan di PGlite (Postgres ringan di dalam tes). PGlite menjalankan perintah satu per satu, jadi tes "banyak permintaan sekaligus" di sana bukan balapan sungguhan. Perlu dites ulang di Supabase asli.
 - Tanpa kunci, tombol "Email me a sign-in link" hanya menampilkan pesan error yang ramah (login belum bisa jalan).
-- Halaman Terms/Privacy belum punya alamat email kontak, karena saya tidak tahu email resmi yang mau dipakai.
+- Halaman Terms/Privacy masih memakai placeholder email kontak (menunggu pemilik).
 - File wrangler (konfigurasi Cloudflare) tidak saya buat karena itu bagian Mercy. Build Cloudflare saat ini hanya jalan dengan tambahan `--skipWranglerConfigCheck`.
 
 Cek SELESAI JIKA:
@@ -30,12 +31,14 @@ Cek SELESAI JIKA:
 - [ ] percobaan ke-4 dalam sehari muncul pesan "limit habis". Cara cek: dengan akun Free, generate 4 kali. Yang ke-4 harus muncul "Daily limit reached (3/3). Upgrade to Pro for unlimited." dan tombol upgrade. (Lulus di tes dengan data palsu dan SQL asli di PGlite; belum di Supabase asli.)
 - [ ] pembayaran test Lemon Squeezy bikin user jadi Pro. Cara cek: login, buka /pricing, klik "Upgrade to Pro for $9/month", bayar dengan kartu test 4242 4242 4242 4242. Kembali ke situs: /pricing harus menulis akun sudah Pro, dan di halaman utama tertulis "Pro: no daily limit". (Tanda tangan webhook dan perubahan Free/Pro lulus di tes palsu; belum dengan akun test Lemon Squeezy asli. Butuh akun Lemon Squeezy dan URL situs yang bisa diakses dari internet.)
 
+Sudah diputuskan (PM Max, 2026-12-19):
+- Langganan yang dibatalkan ("cancelled") tetap Pro sampai masa bayarnya habis ("expired"), baru kembali ke Free. Sudah begitu di kode.
+- Model AI bawaan sekarang `gemini-3.5-flash-lite` (lebih hemat kuota gratis). Bisa diganti lewat env GEMINI_MODEL.
+
 Butuh keputusan:
-1. Kalau user membatalkan langganan ("cancelled"), saya biarkan tetap Pro sampai masa bayarnya habis ("expired"), baru kembali ke Free. Ini cara umum Lemon Squeezy. Setuju?
-2. Model AI bawaan: `gemini-3.8-flash`. Alternatif lebih hemat kuota: `gemini-3.5-flash-lite`. Bisa diganti lewat env GEMINI_MODEL tanpa ubah kode.
-3. Email kontak untuk halaman Terms/Privacy (dan untuk permintaan hapus data). Sekarang belum ditulis.
-4. Perbedaan kecil dengan desain (saya ikuti spec/PM): judul kotak limit memakai kalimat persis dari spec ("Daily limit reached (3/3)..."); tombol Upgrade di kotak limit langsung ke checkout Lemon Squeezy; tampilan sign-in muncul di panel hasil (desain tidak punya keadaan ini, karena desain belum mengenal aturan "login saat menekan tombol").
-5. Next.js 16 memberi peringatan bahwa `middleware.ts` sudah usang (penggantinya `proxy.ts`). Saya tetap pakai `middleware.ts` karena `proxy.ts` di Cloudflare (OpenNext) masih eksperimental. Aman untuk sekarang.
+1. Email kontak untuk halaman Terms/Privacy (dan untuk permintaan hapus data). Sekarang tertulis placeholder yang jelas "[CONTACT EMAIL PLACEHOLDER]" di `src/lib/contact.ts`; ganti dengan email asli sebelum launch.
+2. Perbedaan kecil dengan desain (saya ikuti spec/PM): judul kotak limit memakai kalimat persis dari spec ("Daily limit reached (3/3)..."); tombol Upgrade di kotak limit langsung ke checkout Lemon Squeezy; tampilan sign-in muncul di panel hasil (desain tidak punya keadaan ini, karena desain belum mengenal aturan "login saat menekan tombol").
+3. Next.js 16 memberi peringatan bahwa `middleware.ts` sudah usang (penggantinya `proxy.ts`). Saya tetap pakai `middleware.ts` karena `proxy.ts` di Cloudflare (OpenNext) masih eksperimental. Aman untuk sekarang.
 
 Permintaan ke DEVOPS (Mercy):
 - Env var (isi nilainya di `.env` lokal / `.dev.vars` / secret Cloudflare, jangan di-commit):
@@ -44,7 +47,7 @@ Permintaan ke DEVOPS (Mercy):
   - `SUPABASE_SECRET_KEY`: secret key / service_role Supabase, HANYA di server. Dipakai untuk hitung kuota dan ubah plan.
   - `NEXT_PUBLIC_SITE_URL`: alamat publik situs, dipakai untuk link login di email.
   - `GEMINI_API_KEY`: API key Google AI Studio (free tier).
-  - `GEMINI_MODEL`: opsional, nama model Gemini; kosong = `gemini-3.8-flash`.
+  - `GEMINI_MODEL`: opsional, nama model Gemini; kosong = `gemini-3.5-flash-lite`.
   - `LEMONSQUEEZY_CHECKOUT_URL`: link checkout varian Pro $9/bulan (mode test dulu).
   - `LEMONSQUEEZY_WEBHOOK_SECRET`: signing secret webhook Lemon Squeezy.
   - `PRO_DAILY_CAP`: opsional, batas diam-diam per hari untuk user Pro; kosong = 200.
@@ -74,10 +77,27 @@ Teknis:
   - `supabase/migrations/*.sql`, `tests/*.test.ts` + `tests/fakes/*`.
 - Cara jalan: `npm install`, buat `.env` berisi env var di atas, `npm run dev` → http://localhost:3000.
 - Preview tanpa kunci (`npm run dev`): /, /pricing, /login, /terms, /privacy tampil (dicek: semua 200 dan dicek di browser). Bisa: lihat form, contoh hasil, salin contoh, lihat harga dan halaman legal; menekan "Write my listing" memunculkan kotak login dan catatan tetap tersimpan setelah reload. Tidak bisa: login, generate sungguhan, checkout (butuh kunci).
-- Cara tes: `npm test` (43 tes, tanpa kunci asli), `npm run lint` (tsc), `npm run build`.
+- Cara tes: `npm test` (44 tes, tanpa kunci asli), `npm run lint` (tsc), `npm run build`.
 - Cek build Cloudflare tanpa wrangler: `npx opennextjs-cloudflare build --skipWranglerConfigCheck`.
 
 Next: QA
+
+## [KATHLINE] 2026-12-19
+Selesai:
+- Repo public dibuat: https://github.com/yaskurrafii/listingspark (default branch `main`).
+- Branch `dev`, `staging`, `main` di-push dari commit 2611cd5 (seed awal repo baru).
+- Proteksi: `main` dan `staging` wajib lewat PR, berlaku juga untuk admin, tanpa force push dan tanpa hapus branch. `dev` boleh push langsung, tapi force push dan hapus branch diblok. Sudah dites: push langsung ke `main` ditolak ("Changes must be made through a pull request").
+- Secret scanning + push protection aktif. `.env` dan `.env.*` ada di `.gitignore`, dan riwayat `dev` sudah dicek bersih dari kunci.
+- GitHub Environments `dev`, `staging`, `production` dibuat, secret belum diisi.
+
+Belum:
+- Secret per environment belum diisi. Kunci Gemini yang ditempel di chat sebaiknya diganti dulu sebelum dipasang ke staging/production.
+- Catatan: `.env.*` di `.gitignore` juga mengabaikan `.env.example`. Kalau `.env.example` mau di-commit, tambahkan `!.env.example`.
+
+Butuh keputusan: tidak ada.
+
+Teknis: repo yaskurrafii/listingspark, alur PR dev → staging → main, Actions belum ada workflow.
+Next: MERCY (branch infra di-push ke repo ini lewat PR ke `dev`, kirim nama secret staging ke Kathline)
 
 ## [MERCY] 2026-12-19
 **Selesai**
@@ -99,7 +119,7 @@ Next: QA
 - Kunci Gemini: buat kunci dari project AI Studio yang masih free tier (tanpa billing prabayar), atau isi saldo. Tanpa itu semua generate gagal.
 
 **Permintaan ke CODER (Jannice), bukan diubah oleh DevOps**
-- `mapGeminiError`: HTTP 402 (kredit habis) sekarang jatuh ke `ai_busy` ("AI is busy, try again") karena pesannya mengandung "rate limits". Sebaiknya 402 → `ai_quota`/`ai_not_configured` supaya pesan ke user jujur.
+- (Sudah dikerjakan di dev 3b5f853: HTTP 402 kredit habis → `ai_not_configured`.)
 - Mode AI mock untuk dev (mis. `AI_PROVIDER=mock` pakai `tests/fakes/ai.ts`) supaya alur generate bisa dites tanpa kunci.
 - `src/middleware.ts` → `proxy.ts` (peringatan deprecation Next 16); `favicon.ico` 404.
 - Catatan "buat `.env`" di bagian CODER: untuk dev pakai `.env.development.local` (salin dari `.env.dev`). File `.env`/`.env.local` diblok oleh skrip deploy karena bisa ikut ter-build ke staging/prod.

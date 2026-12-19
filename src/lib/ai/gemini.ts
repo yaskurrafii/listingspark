@@ -5,7 +5,7 @@ import { LISTING_JSON_SCHEMA, buildPrompt } from "./prompt";
 import type { ListingAI } from "./types";
 
 /** Current stable free-tier Flash model (Dec 2026). Override with GEMINI_MODEL. */
-export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 
 /** The subset of the @google/genai client we use; lets tests pass a fake. */
 export type GenAIClient = {
@@ -31,6 +31,11 @@ export function mapGeminiError(e: unknown): AppError {
   if (e instanceof AppError) return e;
   const status = errorStatus(e);
   const msg = e instanceof Error ? e.message : String(e);
+  // Billing problems (HTTP 402, depleted prepayment credits) arrive as RESOURCE_EXHAUSTED too,
+  // but waiting never fixes them, so they are a setup problem, not "busy".
+  if (status === 402 || /prepayment credits|credits are depleted|billing (is )?(not enabled|disabled|required)/i.test(msg)) {
+    return new AppError("ai_not_configured", MESSAGES.aiNotConfigured, { cause: e });
+  }
   const exhausted = status === 429 || /RESOURCE_EXHAUSTED|quota|rate.?limit|too many requests/i.test(msg);
   // A per-day quota (quotaId "...PerDay...") will not recover in minutes; per-minute limits will.
   if (exhausted && /PerDay|per day|daily/i.test(msg)) {

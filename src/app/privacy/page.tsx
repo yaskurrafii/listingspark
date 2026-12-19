@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { CONTACT_EMAIL } from "@/lib/contact";
 
 export const metadata: Metadata = {
   title: "Privacy Policy | ListingSpark",
@@ -61,12 +62,15 @@ export default function PrivacyPage() {
 
       <h2>Your choices</h2>
       <p>
-        You can ask us to show you or delete the data we hold about you. Deleting your account ends any Pro access;
+        You can ask us, at the contact address below, to show you or delete the data we hold about you. Deleting your account ends any Pro access;
         cancel your subscription in Lemon Squeezy first so you are not charged again.
       </p>
 
       <h2>Changes</h2>
       <p>When we change this policy, we update the date at the top of this page.</p>
+
+      <h2>Contact</h2>
+      <p>Questions about these pages or your data: {CONTACT_EMAIL}</p>
 
       <p className="legal__more">
         See also our <Link href="/terms">Terms of Service</Link>.
