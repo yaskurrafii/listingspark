@@ -27,9 +27,16 @@ export type MagicLinkInput = {
 };
 
 export type MagicLinkDeps = {
-  /** Null when Supabase is not configured. */
+  /**
+   * Null when Supabase is not configured. `createUser` false = send only to an address that
+   * already has an account (Supabase returns an error for an unknown address).
+   */
   sendOtp:
-    | ((email: string, redirectTo: string) => Promise<{ error: { status?: number; message: string } | null }>)
+    | ((
+        email: string,
+        redirectTo: string,
+        createUser: boolean,
+      ) => Promise<{ error: { status?: number; message: string } | null }>)
     | null;
   /** Keyed hash (HMAC) so raw emails / IPs are never stored. */
   hash: (value: string) => Promise<string>;
@@ -42,8 +49,37 @@ export type MagicLinkDeps = {
   limiter: ((emailHash: string, ipHash: string | null, sharedIp: boolean) => Promise<LimitOutcome>) | null;
   /** Null = CAPTCHA off. Otherwise must return true for the request to continue. */
   verifyCaptcha: ((token: string | null, ip: string | null) => Promise<boolean>) | null;
+  /**
+   * Counts one request against a one-hour bucket (`keyHash`) capped at `limit`. Returns
+   * false, and stores nothing, when the bucket is already full. Null = no global cap.
+   */
+  globalCounter?: ((keyHash: string, limit: number) => Promise<boolean>) | null;
+  /** Global cap per hour across all login emails (default GLOBAL_LOGIN_LIMIT). */
+  globalLimit?: number;
+  /**
+   * True in production off Cloudflare Workers: a request with no trustworthy client IP is
+   * refused unless Turnstile is on, so the app never sends without any per-sender limit.
+   */
+  requireCaptchaWhenIpUnknown?: boolean;
   log?: (message: string) => void;
 };
+
+/** Default global cap per hour for login emails (LOGIN_GLOBAL_LIMIT_PER_HOUR overrides it). */
+export const GLOBAL_LOGIN_LIMIT = 500;
+const GLOBAL_KEY = "global:login";
+const GLOBAL_WARN_KEY = "global:login:warn";
+
+const lastLogged = new Map<string, number>();
+
+/** Logs a message at most once per minute per key, so an attack cannot flood the log. */
+function logThrottled(log: ((message: string) => void) | undefined, key: string, message: string): void {
+  if (!log) return;
+  const now = Date.now();
+  const last = lastLogged.get(key);
+  if (last !== undefined && now - last < 60_000) return;
+  lastLogged.set(key, now);
+  log(message);
+}
 
 export function normalizeEmail(raw: string): string {
   return raw.trim().toLowerCase();
@@ -67,6 +103,7 @@ export function warnSharedIpOnce(log: ((message: string) => void) | undefined): 
 /** Test helper. */
 export function resetSharedIpWarning(): void {
   sharedIpWarned = false;
+  lastLogged.clear();
 }
 const GMAIL_DOMAINS = new Set(["gmail.com", "googlemail.com"]);
 
@@ -101,22 +138,54 @@ export async function requestMagicLink(input: MagicLinkInput, deps: MagicLinkDep
     return { status: "error", message: LOGIN_MESSAGES.captcha };
   }
 
+  const sharedIp = !input.ip;
+  if (sharedIp && deps.requireCaptchaWhenIpUnknown && !deps.verifyCaptcha) {
+    // Production off Cloudflare with no trusted client IP and no Turnstile: there is no
+    // per-sender limit at all, so refuse rather than send without bound (audit v4 D1).
+    logThrottled(
+      deps.log,
+      "no-ip-no-captcha",
+      "login refused: client IP unknown in production and Turnstile is off. Set TRUSTED_PROXY_IP_HEADER, or set NEXT_PUBLIC_TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY.",
+    );
+    return { status: "error", message: LOGIN_MESSAGES.notConfigured };
+  }
+
+  // false = only addresses that already have an account get an email (no new sign-ups).
+  let createUser = true;
   if (deps.limiter) {
     try {
       const emailHash = await deps.hash(`email:${limitEmailKey(email)}`);
-      const sharedIp = !input.ip;
       if (sharedIp) warnSharedIpOnce(deps.log);
       const ipHash = await deps.hash(input.ip ? `ip:${input.ip}` : SHARED_IP_KEY);
       let outcome = await deps.limiter(emailHash, ipHash, sharedIp);
       if (outcome === "ip" && sharedIp) {
-        // The shared bucket is only an alarm, never a lockout: one person filling it with
-        // 60 different addresses must not stop everyone else from signing in. Fall back to
-        // the per-address limit (the blocked call above stored nothing, so count it now).
-        // Turnstile, when its keys are set, has already been checked for every request.
-        deps.log?.("shared login bucket is full (client IP unknown): using the per-email limit only");
+        // A full shared bucket must not lock everyone out (audit v3 C1), nor allow unlimited
+        // sends (audit v4 D1). With Turnstile on, every request has already passed it, so the
+        // per-address limit is enough. Without Turnstile (dev/local only, production refuses
+        // above), existing accounts can still sign in but no new address gets an email until
+        // the window resets. The blocked call above stored nothing, so count it now.
+        logThrottled(
+          deps.log,
+          "shared-full",
+          deps.verifyCaptcha
+            ? "shared login bucket is full (client IP unknown): Turnstile plus the per-email limit only"
+            : "shared login bucket is full (client IP unknown, Turnstile off): only existing accounts get emails",
+        );
         outcome = await deps.limiter(emailHash, null, sharedIp);
+        if (!deps.verifyCaptcha) createUser = false;
       }
       if (outcome !== "ok") return { status: "error", message: LOGIN_MESSAGES.tooMany };
+
+      if (deps.globalCounter) {
+        const limit = deps.globalLimit ?? GLOBAL_LOGIN_LIMIT;
+        if (!(await deps.globalCounter(await deps.hash(GLOBAL_KEY), limit))) {
+          // Over the global cap: keep sign-in working for existing accounts only.
+          logThrottled(deps.log, "global-full", `global login cap reached (${limit} per hour): only existing accounts get emails`);
+          createUser = false;
+        } else if (!(await deps.globalCounter(await deps.hash(GLOBAL_WARN_KEY), Math.ceil(limit * 0.8)))) {
+          logThrottled(deps.log, "global-warn", `global login cap at 80% (${limit} per hour): possible attack`);
+        }
+      }
     } catch (err) {
       // Fail open: Supabase Auth still applies its own project-wide email limit.
       deps.log?.(`login rate limit unavailable, allowing request: ${err instanceof Error ? err.message : String(err)}`);
@@ -124,7 +193,9 @@ export async function requestMagicLink(input: MagicLinkInput, deps: MagicLinkDep
   }
 
   const redirectTo = `${input.origin}/auth/callback?next=${encodeURIComponent(input.next)}`;
-  const { error } = await deps.sendOtp(email, redirectTo);
+  const { error } = await deps.sendOtp(email, redirectTo, createUser);
+  // New address while sign-ups are paused: same answer as a limit, so it waits out the window.
+  if (error && !createUser) return { status: "error", message: LOGIN_MESSAGES.tooMany };
   if (error) {
     const busy = error.status === 429 || /rate limit/i.test(error.message);
     return { status: "error", message: busy ? LOGIN_MESSAGES.tooMany : LOGIN_MESSAGES.sendFailed };

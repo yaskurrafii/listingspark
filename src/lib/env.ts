@@ -27,6 +27,11 @@ export const serverEnv = {
     const v = clean(process.env.TRUSTED_PROXY_IP_HEADER)?.toLowerCase();
     return v && /^[a-z0-9-]{1,64}$/.test(v) ? v : undefined;
   },
+  /** Positive integer, or undefined to use the default (GLOBAL_LOGIN_LIMIT). */
+  loginGlobalLimitPerHour: () => {
+    const n = Number(clean(process.env.LOGIN_GLOBAL_LIMIT_PER_HOUR));
+    return Number.isInteger(n) && n > 0 ? n : undefined;
+  },
   /** Positive integer, or undefined to use the default (PRO_DAILY_CAP). */
   proDailyCap: () => {
     const n = Number(clean(process.env.PRO_DAILY_CAP));

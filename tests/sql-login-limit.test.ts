@@ -96,7 +96,7 @@ describe("consume_login_attempt (audit #4, real SQL)", () => {
     expect(r.rows[0].r).toBe("ip");
   });
 
-  it("an attacker filling the shared unknown-IP bucket cannot lock everyone out (audit v3 C1)", async () => {
+  it("an attacker filling the shared unknown-IP bucket cannot lock everyone out (audit v3 C1, v4 D1)", async () => {
     const at = "2026-12-21T10:00:00Z";
     const limiter = async (emailHash: string, ipHash: string | null, sharedIp: boolean) => {
       const r = await db.query<{ r: string }>(
@@ -106,8 +106,17 @@ describe("consume_login_attempt (audit #4, real SQL)", () => {
       return r.rows[0].r as LimitOutcome;
     };
     const logs: string[] = [];
+    const accounts = new Set(["victim@example.com"]);
+    const sent: string[] = [];
     const deps: MagicLinkDeps = {
-      sendOtp: async () => ({ error: null }),
+      // Like Supabase: createUser false + unknown address = error; addresses are case-insensitive.
+      sendOtp: async (email, _r, createUser) => {
+        const key = email.toLowerCase();
+        if (!createUser && !accounts.has(key)) return { error: { status: 422, message: "Signups not allowed for otp" } };
+        accounts.add(key);
+        sent.push(key);
+        return { error: null };
+      },
       hash: (v) => hmacHex("c1-secret", v),
       limiter,
       verifyCaptcha: null,
@@ -116,18 +125,38 @@ describe("consume_login_attempt (audit #4, real SQL)", () => {
     const send = (email: string) =>
       requestMagicLink({ email, next: "/", origin: "https://listingspark.test", ip: null, captchaToken: null }, deps);
 
-    // Attacker: 61 different addresses, no trusted IP.
-    for (let i = 0; i < SHARED_IP_LIMIT + 1; i++) {
+    // Attacker: the first 60 new addresses fill the shared bucket; after that, Turnstile is
+    // off, so no new address gets an email (audit v4 D1).
+    for (let i = 0; i < SHARED_IP_LIMIT; i++) {
       expect((await send(`attacker${i}@example.com`)).status).toBe("sent");
     }
+    for (let i = SHARED_IP_LIMIT; i < SHARED_IP_LIMIT + 25; i++) {
+      expect(await send(`attacker${i}@example.com`)).toEqual({ status: "error", message: LOGIN_MESSAGES.tooMany });
+    }
+    expect(sent).toHaveLength(SHARED_IP_LIMIT);
     expect(logs.some((m) => m.includes("shared login bucket is full"))).toBe(true);
 
-    // A real user can still sign in.
+    // An existing user can still sign in (audit v3 C1).
     expect((await send("victim@example.com")).status).toBe("sent");
     // The per-address limit still applies after the bucket is full (3 per 15 minutes).
-    expect((await send("victim+2@example.com")).status).toBe("sent");
     expect((await send("Victim@example.com")).status).toBe("sent");
+    expect((await send(" victim@example.com ")).status).toBe("sent");
     expect(await send("victim@example.com")).toEqual({ status: "error", message: LOGIN_MESSAGES.tooMany });
+  });
+
+  it("the global cap counts in one hour bucket and stores only a hash (audit v4 D1)", async () => {
+    const at = "2026-12-22T10:00:00Z";
+    const key = await hmacHex("d1-secret", "global:login");
+    const count = async (limit: number, when = at) => {
+      const r = await db.query<{ r: string }>(
+        "select public.consume_login_attempt($1, p_email_limit => $2, p_email_window => '1 hour'::interval, p_now => $3::timestamptz) as r",
+        [key, limit, when],
+      );
+      return r.rows[0].r === "ok";
+    };
+    for (let i = 0; i < 5; i++) expect(await count(5)).toBe(true);
+    expect(await count(5)).toBe(false);
+    expect(await count(5, "2026-12-22T11:00:01Z")).toBe(true);
   });
 
   it("works without an IP (email limit only)", async () => {

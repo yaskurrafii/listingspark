@@ -28,7 +28,7 @@ const input = (over: Partial<MagicLinkInput> = {}): MagicLinkInput => ({
 });
 
 function deps(over: Partial<MagicLinkDeps> = {}) {
-  const sendOtp = vi.fn(async (_email: string, _redirectTo: string) => ({ error: null }));
+  const sendOtp = vi.fn(async (_email: string, _redirectTo: string, _createUser: boolean) => ({ error: null }));
   const limiter = vi.fn(async (_emailHash: string, _ipHash: string | null, _sharedIp: boolean) => "ok" as const);
   return {
     sendOtp,
@@ -45,6 +45,7 @@ describe("magic-link rate limit (audit #4)", () => {
     expect(sendOtp).toHaveBeenCalledWith(
       "Seller@Example.com",
       "https://listingspark.test/auth/callback?next=%2Fpricing",
+      true,
     );
     const [emailHash, ipHash] = limiter.mock.calls[0] as unknown as [string, string];
     expect(emailHash).toMatch(/^[0-9a-f]{64}$/);
@@ -205,6 +206,8 @@ describe("shared unknown-IP bucket (audit v3 C1)", () => {
     expect(sendOtp).toHaveBeenCalledOnce();
     expect(limiter).toHaveBeenCalledTimes(2);
     expect(limiter.mock.calls[1][1]).toBeNull();
+    // Turnstile off: only existing accounts (no new sign-ups) while the bucket is full.
+    expect(sendOtp.mock.calls[0][2]).toBe(false);
     expect(log.mock.calls.some(([m]) => String(m).includes("shared login bucket is full"))).toBe(true);
   });
 
@@ -239,6 +242,126 @@ describe("shared unknown-IP bucket (audit v3 C1)", () => {
     await requestMagicLink(input({ ip: null }), d);
     const warnings = log.mock.calls.filter(([m]) => String(m).includes("TRUSTED_PROXY_IP_HEADER is unset"));
     expect(warnings).toHaveLength(1);
+  });
+});
+
+describe("no overall limit without IP and Turnstile (audit v4 D1)", () => {
+  afterEach(() => resetSharedIpWarning());
+
+  const shared = (ipHash: string | null) => (ipHash ? "ip" : "ok") as "ip" | "ok";
+  /** Behaves like Supabase: with createUser false, an unknown address is an error. */
+  const supabaseLike = (existing: string[]) =>
+    vi.fn(async (email: string, _r: string, createUser: boolean) =>
+      createUser || existing.includes(email.toLowerCase())
+        ? { error: null }
+        : { error: { status: 422, message: "Signups not allowed for otp" } },
+    );
+
+  describe("(a) production off Cloudflare", () => {
+    it("refuses with a clear error and a log when the IP is unknown and Turnstile is off", async () => {
+      const log = vi.fn();
+      const { d, sendOtp, limiter } = deps({ requireCaptchaWhenIpUnknown: true, log });
+      expect(await requestMagicLink(input({ ip: null }), d)).toEqual({ status: "error", message: LOGIN_MESSAGES.notConfigured });
+      expect(sendOtp).not.toHaveBeenCalled();
+      expect(limiter).not.toHaveBeenCalled();
+      expect(log.mock.calls.some(([m]) => String(m).includes("Turnstile is off"))).toBe(true);
+    });
+
+    it("sends when Turnstile is on and passes", async () => {
+      const { d, sendOtp } = deps({ requireCaptchaWhenIpUnknown: true, verifyCaptcha: async () => true });
+      expect((await requestMagicLink(input({ ip: null, captchaToken: "tok" }), d)).status).toBe("sent");
+      expect(sendOtp).toHaveBeenCalledOnce();
+    });
+
+    it("sends when the client IP is known (per-IP limit applies), even with Turnstile off", async () => {
+      const { d, sendOtp } = deps({ requireCaptchaWhenIpUnknown: true });
+      expect((await requestMagicLink(input(), d)).status).toBe("sent");
+      expect(sendOtp).toHaveBeenCalledOnce();
+    });
+
+    it("is not enforced outside that mode (dev, local, Cloudflare)", async () => {
+      const { d } = deps({ requireCaptchaWhenIpUnknown: false });
+      expect((await requestMagicLink(input({ ip: null }), d)).status).toBe("sent");
+    });
+  });
+
+  describe("(b) shared bucket full", () => {
+    it("with Turnstile on, a passing check still lets new addresses sign up", async () => {
+      const verifyCaptcha = vi.fn(async () => true);
+      const { d, sendOtp } = deps({ limiter: async (_e, ip) => shared(ip), verifyCaptcha });
+      expect((await requestMagicLink(input({ ip: null, captchaToken: "tok" }), d)).status).toBe("sent");
+      expect(verifyCaptcha).toHaveBeenCalledOnce();
+      expect(sendOtp.mock.calls[0][2]).toBe(true);
+    });
+
+    it("with Turnstile on, a failing check is refused", async () => {
+      const { d, sendOtp } = deps({ limiter: async (_e, ip) => shared(ip), verifyCaptcha: async () => false });
+      expect(await requestMagicLink(input({ ip: null }), d)).toEqual({ status: "error", message: LOGIN_MESSAGES.captcha });
+      expect(sendOtp).not.toHaveBeenCalled();
+    });
+
+    it("with Turnstile off, a new address is refused but an existing account still signs in", async () => {
+      const sendOtp = supabaseLike(["seller@example.com"]);
+      const { d } = deps({ limiter: async (_e, ip) => shared(ip), sendOtp });
+      expect((await requestMagicLink(input({ ip: null }), d)).status).toBe("sent");
+      expect(await requestMagicLink(input({ ip: null, email: "new@example.com" }), d)).toEqual({
+        status: "error",
+        message: LOGIN_MESSAGES.tooMany,
+      });
+      expect(sendOtp.mock.calls.map((c) => c[2])).toEqual([false, false]);
+    });
+
+    it("logs the full bucket at most once a minute", async () => {
+      const log = vi.fn();
+      const { d } = deps({ limiter: async (_e, ip) => shared(ip), log });
+      for (let i = 0; i < 5; i++) await requestMagicLink(input({ ip: null, email: `a${i}@example.com` }), d);
+      expect(log.mock.calls.filter(([m]) => String(m).includes("shared login bucket is full"))).toHaveLength(1);
+    });
+  });
+
+  describe("(c) global cap", () => {
+    /** In-memory one-hour buckets, same contract as consume_login_attempt. */
+    function counter() {
+      const counts = new Map<string, number>();
+      return vi.fn(async (key: string, limit: number) => {
+        const n = counts.get(key) ?? 0;
+        if (n >= limit) return false;
+        counts.set(key, n + 1);
+        return true;
+      });
+    }
+
+    it("warns at 80 percent, then only existing accounts get emails once the cap is reached", async () => {
+      const log = vi.fn();
+      const sendOtp = supabaseLike(["seller@example.com"]);
+      const { d } = deps({ globalCounter: counter(), globalLimit: 5, sendOtp, log });
+      const results = [];
+      for (let i = 0; i < 5; i++) results.push((await requestMagicLink(input({ email: `u${i}@example.com`, ip: `10.0.0.${i}` }), d)).status);
+      expect(results).toEqual(["sent", "sent", "sent", "sent", "sent"]);
+      expect(log.mock.calls.filter(([m]) => String(m).includes("global login cap at 80%"))).toHaveLength(1);
+      expect(log.mock.calls.some(([m]) => String(m).includes("global login cap reached"))).toBe(false);
+
+      // Over the cap: a new address is refused, an existing account is not.
+      expect((await requestMagicLink(input({ email: "u9@example.com", ip: "10.0.0.9" }), d)).message).toBe(LOGIN_MESSAGES.tooMany);
+      expect((await requestMagicLink(input({ ip: "10.0.0.8" }), d)).status).toBe("sent");
+      expect(log.mock.calls.some(([m]) => String(m).includes("global login cap reached (5 per hour)"))).toBe(true);
+    });
+
+    it("uses a default of 500 per hour, keyed by a hash only", async () => {
+      const globalCounter = counter();
+      const { d } = deps({ globalCounter });
+      await requestMagicLink(input(), d);
+      expect(globalCounter.mock.calls[0][0]).toBe(await hmacHex("test-secret", "global:login"));
+      expect(globalCounter.mock.calls[0][1]).toBe(500);
+      expect(globalCounter.mock.calls[1][1]).toBe(400);
+    });
+
+    it("does not count requests that a per-address or per-IP limit already refused", async () => {
+      const globalCounter = counter();
+      const { d } = deps({ globalCounter, limiter: async () => "email" });
+      await requestMagicLink(input(), d);
+      expect(globalCounter).not.toHaveBeenCalled();
+    });
   });
 });
 
