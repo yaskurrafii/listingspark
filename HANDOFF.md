@@ -78,3 +78,20 @@ Teknis:
 - Cek build Cloudflare tanpa wrangler: `npx opennextjs-cloudflare build --skipWranglerConfigCheck`.
 
 Next: QA
+
+## [KATHLINE] 2026-12-19
+Selesai:
+- Repo public dibuat: https://github.com/yaskurrafii/listingspark (default branch `main`).
+- Branch `dev`, `staging`, `main` di-push dari commit 2611cd5 (seed awal repo baru).
+- Proteksi: `main` dan `staging` wajib lewat PR, berlaku juga untuk admin, tanpa force push dan tanpa hapus branch. `dev` boleh push langsung, tapi force push dan hapus branch diblok. Sudah dites: push langsung ke `main` ditolak ("Changes must be made through a pull request").
+- Secret scanning + push protection aktif. `.env` dan `.env.*` ada di `.gitignore`, dan riwayat `dev` sudah dicek bersih dari kunci.
+- GitHub Environments `dev`, `staging`, `production` dibuat, secret belum diisi.
+
+Belum:
+- Secret per environment belum diisi. Kunci Gemini yang ditempel di chat sebaiknya diganti dulu sebelum dipasang ke staging/production.
+- Catatan: `.env.*` di `.gitignore` juga mengabaikan `.env.example`. Kalau `.env.example` mau di-commit, tambahkan `!.env.example`.
+
+Butuh keputusan: tidak ada.
+
+Teknis: repo yaskurrafii/listingspark, alur PR dev → staging → main, Actions belum ada workflow.
+Next: MERCY (branch infra di-push ke repo ini lewat PR ke `dev`, kirim nama secret staging ke Kathline)
