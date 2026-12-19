@@ -1,3 +1,19 @@
+## [CODER] 2026-12-19 security fix v3 (C1)
+
+Selesai (audit v3 dari Lambang, `security/REPORT-v3.md` di commit 1e45928, yang mengecek 654e35e):
+
+| # | Temuan v3 | Status | Apa yang berubah untuk user / sistem |
+|---|---|---|---|
+| C1 | Satu orang bisa mengunci login semua orang lewat ember IP bersama (hanya di luar Cloudflare) | Fixed | Kalau IP klien tidak diketahui dan ember bersama (60/jam) sudah penuh, permintaan tidak lagi ditolak. Yang berlaku tinggal batas per email (3 per 15 menit). Jadi penyerang yang mengirim ke 60+ alamat berbeda tidak memblokir orang lain. Kalau kunci Turnstile diisi, Turnstile tetap dicek untuk setiap permintaan sebelum pembatas. Server menulis peringatan sekali per proses saat berjalan dalam mode ember bersama. Di Cloudflare (`cf-connecting-ip`) tidak ada yang berubah. |
+| C2 | Satu IP bisa ditulis dalam beberapa bentuk | Fixed | IP dirapikan sebelum dijadikan kunci: huruf kecil, awalan `::ffff:` dibuang untuk IPv4, nol di depan dibuang. `::FFFF:7.7.7.1` dan `07.7.7.1` jadi `7.7.7.1`. |
+| C3 | Halaman konfirmasi tidak menampilkan email | Belum diubah | Sama seperti sebelumnya. |
+
+Tes: 214 lulus, termasuk skenario lockout dengan SQL asli (PGlite): 61 email berbeda tanpa IP, lalu korban tetap bisa login, dan batas per email korban tetap berlaku.
+
+**Untuk DEVOPS (Mercy):** tolong tambahkan `TRUSTED_PROXY_IP_HEADER` ke checklist deploy sebagai cadangan. Di Cloudflare tidak perlu (atau `cf-connecting-ip`). Di belakang nginx: `x-real-ip`, dengan `proxy_set_header X-Real-IP $remote_addr;`. Tanpa env ini, login tetap jalan tapi hanya dengan batas per email.
+
+**Untuk owner:** kunci Paddle `pdl_sdbx_…` di `.env.local` masih perlu dirotasi.
+
 ## [CODER] 2026-12-19 security fixes v2
 
 Selesai (cek ulang audit v2 dari Lambang, `security/REPORT-v2.md` di commit 338cb68, yang mengecek 0e907bb):
