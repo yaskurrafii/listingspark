@@ -5,7 +5,7 @@ import { LISTING_JSON_SCHEMA, buildPrompt } from "./prompt";
 import type { ListingAI } from "./types";
 
 /** Current stable free-tier Flash model (Dec 2026). Override with GEMINI_MODEL. */
-export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 
 /** The subset of the @google/genai client we use; lets tests pass a fake. */
 export type GenAIClient = {

@@ -20,10 +20,10 @@ Selesai:
 - Preview lokal sedang jalan di http://localhost:3000 (tanpa kunci API).
 
 Belum:
-- Belum dicoba dengan Gemini, Supabase, dan Lemon Squeezy yang asli, karena kuncinya belum ada di komputer ini. Semua sudah dites dengan versi palsu (fake).
+- Belum dicoba dengan Supabase dan Lemon Squeezy yang asli, karena kuncinya belum ada. Key Gemini pemilik sudah ada di `.env.local`, tapi kreditnya habis (HTTP 402), jadi generate sungguhan juga belum bisa dicoba. Semua sudah dites dengan versi palsu (fake).
 - Belum dites di Supabase lokal milik DevOps: saya cek port 54321 dan tidak ada yang jalan, jadi tidak bisa. Sebagai gantinya, file SQL (kedua migration) dijalankan di PGlite (Postgres ringan di dalam tes). PGlite menjalankan perintah satu per satu, jadi tes "banyak permintaan sekaligus" di sana bukan balapan sungguhan. Perlu dites ulang di Supabase asli.
 - Tanpa kunci, tombol "Email me a sign-in link" hanya menampilkan pesan error yang ramah (login belum bisa jalan).
-- Halaman Terms/Privacy belum punya alamat email kontak, karena saya tidak tahu email resmi yang mau dipakai.
+- Halaman Terms/Privacy masih memakai placeholder email kontak (menunggu pemilik).
 - File wrangler (konfigurasi Cloudflare) tidak saya buat karena itu bagian Mercy. Build Cloudflare saat ini hanya jalan dengan tambahan `--skipWranglerConfigCheck`.
 
 Cek SELESAI JIKA:
@@ -31,12 +31,14 @@ Cek SELESAI JIKA:
 - [ ] percobaan ke-4 dalam sehari muncul pesan "limit habis". Cara cek: dengan akun Free, generate 4 kali. Yang ke-4 harus muncul "Daily limit reached (3/3). Upgrade to Pro for unlimited." dan tombol upgrade. (Lulus di tes dengan data palsu dan SQL asli di PGlite; belum di Supabase asli.)
 - [ ] pembayaran test Lemon Squeezy bikin user jadi Pro. Cara cek: login, buka /pricing, klik "Upgrade to Pro for $9/month", bayar dengan kartu test 4242 4242 4242 4242. Kembali ke situs: /pricing harus menulis akun sudah Pro, dan di halaman utama tertulis "Pro: no daily limit". (Tanda tangan webhook dan perubahan Free/Pro lulus di tes palsu; belum dengan akun test Lemon Squeezy asli. Butuh akun Lemon Squeezy dan URL situs yang bisa diakses dari internet.)
 
+Sudah diputuskan (PM Max, 2026-12-19):
+- Langganan yang dibatalkan ("cancelled") tetap Pro sampai masa bayarnya habis ("expired"), baru kembali ke Free. Sudah begitu di kode.
+- Model AI bawaan sekarang `gemini-3.5-flash-lite` (lebih hemat kuota gratis). Bisa diganti lewat env GEMINI_MODEL.
+
 Butuh keputusan:
-1. Kalau user membatalkan langganan ("cancelled"), saya biarkan tetap Pro sampai masa bayarnya habis ("expired"), baru kembali ke Free. Ini cara umum Lemon Squeezy. Setuju?
-2. Model AI bawaan: `gemini-3.8-flash`. Alternatif lebih hemat kuota: `gemini-3.5-flash-lite`. Bisa diganti lewat env GEMINI_MODEL tanpa ubah kode.
-3. Email kontak untuk halaman Terms/Privacy (dan untuk permintaan hapus data). Sekarang belum ditulis.
-4. Perbedaan kecil dengan desain (saya ikuti spec/PM): judul kotak limit memakai kalimat persis dari spec ("Daily limit reached (3/3)..."); tombol Upgrade di kotak limit langsung ke checkout Lemon Squeezy; tampilan sign-in muncul di panel hasil (desain tidak punya keadaan ini, karena desain belum mengenal aturan "login saat menekan tombol").
-5. Next.js 16 memberi peringatan bahwa `middleware.ts` sudah usang (penggantinya `proxy.ts`). Saya tetap pakai `middleware.ts` karena `proxy.ts` di Cloudflare (OpenNext) masih eksperimental. Aman untuk sekarang.
+1. Email kontak untuk halaman Terms/Privacy (dan untuk permintaan hapus data). Sekarang tertulis placeholder yang jelas "[CONTACT EMAIL PLACEHOLDER]" di `src/lib/contact.ts`; ganti dengan email asli sebelum launch.
+2. Perbedaan kecil dengan desain (saya ikuti spec/PM): judul kotak limit memakai kalimat persis dari spec ("Daily limit reached (3/3)..."); tombol Upgrade di kotak limit langsung ke checkout Lemon Squeezy; tampilan sign-in muncul di panel hasil (desain tidak punya keadaan ini, karena desain belum mengenal aturan "login saat menekan tombol").
+3. Next.js 16 memberi peringatan bahwa `middleware.ts` sudah usang (penggantinya `proxy.ts`). Saya tetap pakai `middleware.ts` karena `proxy.ts` di Cloudflare (OpenNext) masih eksperimental. Aman untuk sekarang.
 
 Permintaan ke DEVOPS (Mercy):
 - Env var (isi nilainya di `.env` lokal / `.dev.vars` / secret Cloudflare, jangan di-commit):
@@ -45,7 +47,7 @@ Permintaan ke DEVOPS (Mercy):
   - `SUPABASE_SECRET_KEY`: secret key / service_role Supabase, HANYA di server. Dipakai untuk hitung kuota dan ubah plan.
   - `NEXT_PUBLIC_SITE_URL`: alamat publik situs, dipakai untuk link login di email.
   - `GEMINI_API_KEY`: API key Google AI Studio (free tier).
-  - `GEMINI_MODEL`: opsional, nama model Gemini; kosong = `gemini-3.8-flash`.
+  - `GEMINI_MODEL`: opsional, nama model Gemini; kosong = `gemini-3.5-flash-lite`.
   - `LEMONSQUEEZY_CHECKOUT_URL`: link checkout varian Pro $9/bulan (mode test dulu).
   - `LEMONSQUEEZY_WEBHOOK_SECRET`: signing secret webhook Lemon Squeezy.
   - `PRO_DAILY_CAP`: opsional, batas diam-diam per hari untuk user Pro; kosong = 200.

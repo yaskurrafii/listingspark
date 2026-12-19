@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { CONTACT_EMAIL } from "@/lib/contact";
 
 export const metadata: Metadata = {
   title: "Terms of Service | ListingSpark",
@@ -68,6 +69,9 @@ export default function TermsPage() {
         You can stop using ListingSpark at any time. We may suspend accounts that break these terms. We may change
         these terms; when we do, we update the date at the top of this page.
       </p>
+
+      <h2>Contact</h2>
+      <p>Questions about these pages or your data: {CONTACT_EMAIL}</p>
 
       <p className="legal__more">
         See also our <Link href="/privacy">Privacy Policy</Link>.
