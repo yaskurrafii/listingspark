@@ -101,12 +101,13 @@ jobs:
       # Same guards scripts/deploy.mjs and db-push.mjs run (scripts/_env-guard.mjs),
       # run once here so a bad config fails before migrations touch the DB:
       # https bare-origin site URL of this Worker, Supabase URL matches the ref,
-      # no production-only names, Paddle sandbox only.
+      # no production-only names, Paddle sandbox only, and wrangler.jsonc var
+      # TRUSTED_PROXY_IP_HEADER=cf-connecting-ip for env.staging (not a GitHub var).
       - name: Validate staging config with deploy guards
         run: >-
           node --input-type=module -e
-          "import { assertSupabaseProject, assertSiteUrl } from './scripts/_env-guard.mjs';
-          assertSupabaseProject('staging'); assertSiteUrl('staging');
+          "import { assertSupabaseProject, assertSiteUrl, assertTrustedProxyHeader } from './scripts/_env-guard.mjs';
+          assertSupabaseProject('staging'); assertSiteUrl('staging'); assertTrustedProxyHeader('staging');
           console.log('[guard] staging config OK');"
 
       - run: npm ci
