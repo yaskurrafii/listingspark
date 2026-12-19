@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { publicEnv, serverEnv } from "@/lib/env";
 import {
   clientIp,
+  GLOBAL_LOGIN_LIMIT,
   hmacHex,
   isCloudflareWorkers,
   requestMagicLink,
@@ -29,19 +30,20 @@ export async function sendMagicLink(_prev: LoginState, formData: FormData): Prom
   const secret = serverEnv.supabaseSecretKey();
   const captcha = turnstileConfig(publicEnv.turnstileSiteKey(), serverEnv.turnstileSecretKey());
   if (!admin || !secret) console.error("SUPABASE_SECRET_KEY is not set: sign-in rate limit is off.");
+  const onCloudflare = isCloudflareWorkers();
 
   return requestMagicLink(
     {
       email: String(formData.get("email") ?? ""),
       next: safeNext(String(formData.get("next") ?? "/")),
       origin,
-      ip: clientIp(h, { onCloudflare: isCloudflareWorkers(), trustedHeader: serverEnv.trustedProxyIpHeader() }),
+      ip: clientIp(h, { onCloudflare, trustedHeader: serverEnv.trustedProxyIpHeader() }),
       captchaToken: formData.get("cf-turnstile-response")?.toString() ?? null,
     },
     {
       sendOtp: supabase
-        ? (email, redirectTo) =>
-            supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: redirectTo, shouldCreateUser: true } })
+        ? (email, redirectTo, createUser) =>
+            supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: redirectTo, shouldCreateUser: createUser } })
         : null,
       hash: (value) => hmacHex(secret ?? "", value),
       limiter:
@@ -57,6 +59,23 @@ export async function sendMagicLink(_prev: LoginState, formData: FormData): Prom
               return data as LimitOutcome;
             }
           : null,
+      // Reuses the per-address bucket of consume_login_attempt with a fixed key, a one-hour
+      // window and the global limit, so no new migration is needed.
+      globalCounter:
+        admin && secret
+          ? async (keyHash, limit) => {
+              const { data, error } = await admin.rpc("consume_login_attempt", {
+                p_email_hash: keyHash,
+                p_email_limit: limit,
+                p_email_window: "1 hour",
+              });
+              if (error) throw new Error(error.message);
+              if (data !== "ok" && data !== "email") throw new Error("unexpected limiter result");
+              return data === "ok";
+            }
+          : null,
+      globalLimit: serverEnv.loginGlobalLimitPerHour() ?? GLOBAL_LOGIN_LIMIT,
+      requireCaptchaWhenIpUnknown: process.env.NODE_ENV === "production" && !onCloudflare,
       verifyCaptcha: captcha ? (token, ip) => verifyTurnstile(captcha.secretKey, token, ip) : null,
       log: (message) => console.error(message),
     },
