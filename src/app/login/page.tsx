@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { publicEnv, serverEnv } from "@/lib/env";
+import { turnstileConfig } from "@/lib/auth/turnstile";
 import { safeNext } from "@/lib/site-url";
 import { LoginForm } from "./LoginForm";
 
@@ -10,6 +12,8 @@ export default async function LoginPage({
   searchParams: Promise<{ next?: string; error?: string }>;
 }) {
   const { next, error } = await searchParams;
+  // Show the Turnstile widget only when the server can also verify it.
+  const turnstileSiteKey = turnstileConfig(publicEnv.turnstileSiteKey(), serverEnv.turnstileSecretKey())?.siteKey;
   return (
     <div className="wrap">
       <section className="login" aria-labelledby="page-title">
@@ -23,7 +27,7 @@ export default async function LoginPage({
           </p>
         )}
         <div className="panel">
-          <LoginForm next={safeNext(next)} />
+          <LoginForm next={safeNext(next)} turnstileSiteKey={turnstileSiteKey} />
         </div>
       </section>
     </div>

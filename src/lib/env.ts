@@ -13,6 +13,7 @@ export const publicEnv = {
     clean(process.env.NEXT_PUBLIC_PADDLE_ENV) === "production" ? "production" : "sandbox",
   paddleClientToken: () => clean(process.env.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN),
   paddleProPriceId: () => clean(process.env.NEXT_PUBLIC_PADDLE_PRICE_ID_PRO),
+  turnstileSiteKey: () => clean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY),
 };
 
 export const serverEnv = {
@@ -20,6 +21,7 @@ export const serverEnv = {
   geminiApiKey: () => clean(process.env.GEMINI_API_KEY),
   geminiModel: () => clean(process.env.GEMINI_MODEL),
   paddleWebhookSecret: () => clean(process.env.PADDLE_WEBHOOK_SECRET),
+  turnstileSecretKey: () => clean(process.env.TURNSTILE_SECRET_KEY),
   /** Positive integer, or undefined to use the default (PRO_DAILY_CAP). */
   proDailyCap: () => {
     const n = Number(clean(process.env.PRO_DAILY_CAP));
