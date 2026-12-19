@@ -11,17 +11,21 @@ export default async function LoginPage({
 }) {
   const { next, error } = await searchParams;
   return (
-    <div className="max-w-md">
-      <h1 className="font-display text-3xl font-bold">Sign in</h1>
-      <p className="mt-2 text-muted">Enter your email and we&apos;ll send you a link. No password needed.</p>
-      {error === "link" && (
-        <p role="alert" className="mt-4 rounded border border-accent/40 bg-warn-bg p-3 font-semibold text-accent-dark">
-          That sign-in link has expired or was already used. Request a new one below.
+    <div className="wrap">
+      <section className="login" aria-labelledby="page-title">
+        <h1 id="page-title">Sign in to write your listings</h1>
+        <p className="intro__lede">
+          Enter your email and we send you a sign-in link. There is no password. Free accounts get 3 listings every day.
         </p>
-      )}
-      <div className="mt-6">
-        <LoginForm next={safeNext(next)} />
-      </div>
+        {error === "link" && (
+          <p className="status-note status-note--error" role="alert">
+            That sign-in link has expired or was already used. Ask for a new one below.
+          </p>
+        )}
+        <div className="panel">
+          <LoginForm next={safeNext(next)} />
+        </div>
+      </section>
     </div>
   );
 }

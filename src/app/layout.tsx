@@ -1,11 +1,13 @@
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
+import { SiteNav } from "@/components/SiteNav";
 import { getCurrentUser } from "@/lib/supabase/server";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "ListingSpark: Etsy titles, tags and descriptions",
-  description: "Describe your product and get an Etsy-ready title, 13 tags and a description.",
+  title: "ListingSpark: Etsy title, 13 tags and description from your notes",
+  description:
+    "Describe your Etsy item in plain words. Get a title up to 140 characters, 13 tags and an English description to paste into your listing.",
 };
 
 // Per-user content (signed-in state, usage): never prerender.
@@ -17,35 +19,27 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const user = await getCurrentUser();
   return (
     <html lang="en">
-      <body className="min-h-screen antialiased">
-        <header className="border-b border-line">
-          <nav className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3" aria-label="Main">
-            <Link href="/" className="font-display text-xl font-bold text-ink no-underline">
+      <body>
+        <a className="skip-link" href="#main">
+          Skip to main content
+        </a>
+        <header className="site-header">
+          <div className="wrap">
+            <Link className="wordmark" href="/" aria-label="ListingSpark home">
+              <span className="wordmark__tag" aria-hidden="true" />
               ListingSpark
             </Link>
-            <div className="flex items-center gap-1 text-sm">
-              <Link href="/pricing" className="rounded px-3 py-3 text-ink hover:bg-line/60">
-                Pricing
-              </Link>
-              {user ? (
-                <form action="/auth/signout" method="post">
-                  <button type="submit" className="rounded px-3 py-3 text-ink hover:bg-line/60">
-                    Sign out
-                  </button>
-                </form>
-              ) : (
-                <Link href="/login" className="rounded px-3 py-3 font-semibold text-accent hover:bg-line/60">
-                  Sign in
-                </Link>
-              )}
-            </div>
-          </nav>
+            <SiteNav signedIn={Boolean(user)} />
+          </div>
         </header>
-        <main className="mx-auto max-w-3xl px-4 pb-16 pt-8">{children}</main>
-        <footer className="border-t border-line">
-          <p className="mx-auto max-w-3xl px-4 py-6 text-sm text-muted">
-            ListingSpark is not affiliated with Etsy. Always review AI text before publishing.
-          </p>
+        <main id="main">{children}</main>
+        <footer className="site-footer">
+          <div className="wrap">
+            <p>ListingSpark is an independent tool and is not made by or affiliated with Etsy, Inc.</p>
+            <p>
+              <Link href="/terms">Terms of Service</Link> · <Link href="/privacy">Privacy Policy</Link>
+            </p>
+          </div>
         </footer>
       </body>
     </html>
