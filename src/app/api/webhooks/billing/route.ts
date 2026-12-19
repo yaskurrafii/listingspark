@@ -8,12 +8,11 @@ export async function POST(request: NextRequest) {
   // Raw text, never re-serialised JSON: the signature covers the exact bytes.
   const rawBody = await request.text();
   const admin = createSupabaseAdminClient();
-  if (!admin) return NextResponse.json({ ok: false, message: "Database not configured" }, { status: 500 });
   try {
     const result = await handleBillingWebhook(rawBody, request.headers, {
       provider: webhookProvider,
       secret: webhookProvider.secret(),
-      plans: createSupabasePlanStore(admin),
+      plans: admin ? createSupabasePlanStore(admin) : null,
     });
     return NextResponse.json(result.body, { status: result.status });
   } catch (e) {
