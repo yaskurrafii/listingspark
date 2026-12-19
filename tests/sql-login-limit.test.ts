@@ -3,6 +3,14 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  LOGIN_MESSAGES,
+  SHARED_IP_LIMIT,
+  hmacHex,
+  requestMagicLink,
+  type LimitOutcome,
+  type MagicLinkDeps,
+} from "@/lib/auth/magic-link";
 
 const MIGRATIONS = path.resolve(__dirname, "../supabase/migrations");
 const T0 = "2026-12-19T10:00:00Z";
@@ -68,6 +76,58 @@ describe("consume_login_attempt (audit #4, real SQL)", () => {
     }
     expect(await attempt(E2, IP2, plus(40))).toBe("ip");
     expect(await attempt(E2, IP2, plus(81))).toBe("ok");
+  });
+
+  it("honours a larger p_ip_limit for the shared unknown-IP bucket (audit v2 B4)", async () => {
+    const shared = "9".repeat(64);
+    const at = "2026-12-20T10:00:00Z";
+    for (let i = 0; i < 60; i++) {
+      const email = (1000 + i).toString(16).padStart(64, "0");
+      const r = await db.query<{ r: string }>(
+        "select public.consume_login_attempt($1, $2, p_ip_limit => 60, p_now => $3::timestamptz) as r",
+        [email, shared, at],
+      );
+      expect(r.rows[0].r).toBe("ok");
+    }
+    const r = await db.query<{ r: string }>(
+      "select public.consume_login_attempt($1, $2, p_ip_limit => 60, p_now => $3::timestamptz) as r",
+      ["d".repeat(64), shared, at],
+    );
+    expect(r.rows[0].r).toBe("ip");
+  });
+
+  it("an attacker filling the shared unknown-IP bucket cannot lock everyone out (audit v3 C1)", async () => {
+    const at = "2026-12-21T10:00:00Z";
+    const limiter = async (emailHash: string, ipHash: string | null, sharedIp: boolean) => {
+      const r = await db.query<{ r: string }>(
+        "select public.consume_login_attempt($1, $2, p_ip_limit => $3, p_now => $4::timestamptz) as r",
+        [emailHash, ipHash, sharedIp ? SHARED_IP_LIMIT : 10, at],
+      );
+      return r.rows[0].r as LimitOutcome;
+    };
+    const logs: string[] = [];
+    const deps: MagicLinkDeps = {
+      sendOtp: async () => ({ error: null }),
+      hash: (v) => hmacHex("c1-secret", v),
+      limiter,
+      verifyCaptcha: null,
+      log: (m) => logs.push(m),
+    };
+    const send = (email: string) =>
+      requestMagicLink({ email, next: "/", origin: "https://listingspark.test", ip: null, captchaToken: null }, deps);
+
+    // Attacker: 61 different addresses, no trusted IP.
+    for (let i = 0; i < SHARED_IP_LIMIT + 1; i++) {
+      expect((await send(`attacker${i}@example.com`)).status).toBe("sent");
+    }
+    expect(logs.some((m) => m.includes("shared login bucket is full"))).toBe(true);
+
+    // A real user can still sign in.
+    expect((await send("victim@example.com")).status).toBe("sent");
+    // The per-address limit still applies after the bucket is full (3 per 15 minutes).
+    expect((await send("victim+2@example.com")).status).toBe("sent");
+    expect((await send("Victim@example.com")).status).toBe("sent");
+    expect(await send("victim@example.com")).toEqual({ status: "error", message: LOGIN_MESSAGES.tooMany });
   });
 
   it("works without an IP (email limit only)", async () => {
