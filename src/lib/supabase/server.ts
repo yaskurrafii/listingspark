@@ -3,6 +3,7 @@ import { createServerClient } from "@supabase/ssr";
 import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { publicEnv, serverEnv } from "@/lib/env";
+import { hardenSessionCookie } from "./cookie-options";
 
 /** Per-request client acting as the signed-in user (cookie session). Null if not configured. */
 export async function createSupabaseServerClient(): Promise<SupabaseClient | null> {
@@ -15,7 +16,7 @@ export async function createSupabaseServerClient(): Promise<SupabaseClient | nul
       getAll: () => cookieStore.getAll(),
       setAll(cookiesToSet) {
         try {
-          for (const { name, value, options } of cookiesToSet) cookieStore.set(name, value, options);
+          for (const { name, value, options } of cookiesToSet) cookieStore.set(name, value, hardenSessionCookie(options));
         } catch {
           // Server Components can't set cookies; middleware refreshes the session instead.
         }
