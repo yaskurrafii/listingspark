@@ -22,6 +22,11 @@ export const serverEnv = {
   geminiModel: () => clean(process.env.GEMINI_MODEL),
   paddleWebhookSecret: () => clean(process.env.PADDLE_WEBHOOK_SECRET),
   turnstileSecretKey: () => clean(process.env.TURNSTILE_SECRET_KEY),
+  /** Lower-case header a trusted reverse proxy sets to the client IP (e.g. "x-real-ip"). Unset = trust none. */
+  trustedProxyIpHeader: () => {
+    const v = clean(process.env.TRUSTED_PROXY_IP_HEADER)?.toLowerCase();
+    return v && /^[a-z0-9-]{1,64}$/.test(v) ? v : undefined;
+  },
   /** Positive integer, or undefined to use the default (PRO_DAILY_CAP). */
   proDailyCap: () => {
     const n = Number(clean(process.env.PRO_DAILY_CAP));

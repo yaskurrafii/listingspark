@@ -2,7 +2,15 @@
 
 import { headers } from "next/headers";
 import { publicEnv, serverEnv } from "@/lib/env";
-import { clientIp, hmacHex, requestMagicLink, type LimitOutcome, type LoginState } from "@/lib/auth/magic-link";
+import {
+  clientIp,
+  hmacHex,
+  isCloudflareWorkers,
+  requestMagicLink,
+  SHARED_IP_LIMIT,
+  type LimitOutcome,
+  type LoginState,
+} from "@/lib/auth/magic-link";
 import { turnstileConfig, verifyTurnstile } from "@/lib/auth/turnstile";
 import { safeNext, siteOrigin } from "@/lib/site-url";
 import { createSupabaseAdminClient, createSupabaseServerClient } from "@/lib/supabase/server";
@@ -27,7 +35,7 @@ export async function sendMagicLink(_prev: LoginState, formData: FormData): Prom
       email: String(formData.get("email") ?? ""),
       next: safeNext(String(formData.get("next") ?? "/")),
       origin,
-      ip: clientIp(h),
+      ip: clientIp(h, { onCloudflare: isCloudflareWorkers(), trustedHeader: serverEnv.trustedProxyIpHeader() }),
       captchaToken: formData.get("cf-turnstile-response")?.toString() ?? null,
     },
     {
@@ -38,10 +46,11 @@ export async function sendMagicLink(_prev: LoginState, formData: FormData): Prom
       hash: (value) => hmacHex(secret ?? "", value),
       limiter:
         admin && secret
-          ? async (emailHash, ipHash) => {
+          ? async (emailHash, ipHash, sharedIp) => {
               const { data, error } = await admin.rpc("consume_login_attempt", {
                 p_email_hash: emailHash,
                 p_ip_hash: ipHash,
+                ...(sharedIp ? { p_ip_limit: SHARED_IP_LIMIT } : {}),
               });
               if (error) throw new Error(error.message);
               if (!LIMIT_OUTCOMES.includes(data as LimitOutcome)) throw new Error("unexpected limiter result");
