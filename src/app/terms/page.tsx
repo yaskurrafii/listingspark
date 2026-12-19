@@ -35,8 +35,8 @@ export default function TermsPage() {
 
       <h2>Payments</h2>
       <p>
-        Pro payments are handled by Lemon Squeezy, which is the merchant of record for your purchase. That means Lemon
-        Squeezy charges your card, issues your receipt, handles sales tax, and processes refunds under its own terms.
+        Pro payments are handled by Paddle (Paddle.com), which resells Pro to you as the merchant of record. That means
+        Paddle charges your card, issues your receipt, handles sales tax, and processes refunds under its own terms.
         You can cancel any time; Pro stays active until the end of the period you already paid for.
       </p>
 
