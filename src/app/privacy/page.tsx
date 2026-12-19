@@ -26,7 +26,7 @@ export default function PrivacyPage() {
           <strong>How many listings you wrote each day</strong>, so we can apply the daily limit.
         </li>
         <li>
-          <strong>Your plan and subscription status</strong> (Free or Pro), which Lemon Squeezy sends us when you
+          <strong>Your plan and subscription status</strong> (Free or Pro), which Paddle sends us when you
           subscribe, change or cancel.
         </li>
       </ul>
@@ -47,7 +47,7 @@ export default function PrivacyPage() {
           that data under its own API terms.
         </li>
         <li>
-          <strong>Lemon Squeezy</strong> is the merchant of record for Pro. It collects your payment details; we never
+          <strong>Paddle</strong> (Paddle.com) resells Pro as the merchant of record. It collects your payment details; we never
           see your card number.
         </li>
         <li>
@@ -63,7 +63,7 @@ export default function PrivacyPage() {
       <h2>Your choices</h2>
       <p>
         You can ask us, at the contact address below, to show you or delete the data we hold about you. Deleting your account ends any Pro access;
-        cancel your subscription in Lemon Squeezy first so you are not charged again.
+        cancel your subscription with Paddle first so you are not charged again.
       </p>
 
       <h2>Changes</h2>

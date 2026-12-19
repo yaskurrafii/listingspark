@@ -7,20 +7,33 @@ Selesai:
   1. Jatah gratis reset tiap jam 00:00 UTC.
   2. Pengunjung yang belum login tetap bisa melihat form dan contoh hasil (mug keramik). Baru saat menekan "Write my listing" diminta login lewat email. Catatan yang sudah diketik disimpan di browser, dan muncul lagi setelah login. Jatah hanya dihitung untuk user yang sudah login.
   3. Pro tetap ditulis "unlimited", tapi di server ada batas diam-diam 200 kali per hari per user Pro (bisa diubah lewat env `PRO_DAILY_CAP`). Kalau kena, user Pro melihat pesan ramah "try again tomorrow" tanpa angka. Ada tesnya.
-  4. Halaman /terms dan /privacy sudah ada (bahasa Inggris sederhana, menyebut Lemon Squeezy sebagai merchant of record, Supabase, Gemini, dan Cloudflare sebagai pemroses data), dan ditautkan di footer. PENTING: ini hanya template, bukan nasihat hukum.
-  5. Link checkout Lemon Squeezy diambil dari env `LEMONSQUEEZY_CHECKOUT_URL`.
+  4. Halaman /terms dan /privacy sudah ada (bahasa Inggris sederhana, menyebut Paddle sebagai reseller / merchant of record, Supabase, Gemini, dan Cloudflare sebagai pemroses data), dan ditautkan di footer. PENTING: ini hanya template, bukan nasihat hukum.
+  5. Pembayaran pindah dari Lemon Squeezy ke Paddle Billing (Lemon Squeezy tidak menerima toko baru). Semua kode Lemon Squeezy sudah dihapus.
 - Batas gratis 3 kali per hari per user dijaga di database, jadi tidak bisa diakali dengan klik cepat berkali-kali. Percobaan ke-4 muncul "Daily limit reached (3/3). Upgrade to Pro for unlimited." dengan tombol upgrade.
 - Kalau AI gagal atau sibuk, jatah hari itu tidak berkurang (dikembalikan otomatis).
-- Pro ($9/bulan lewat Lemon Squeezy, mode TEST). Saat pembayaran masuk, server memeriksa tanda tangan rahasia (X-Signature). Kalau cocok, user jadi Pro. Kalau langganan berakhir (expired), user kembali ke Free.
+- Pro ($9/bulan lewat Paddle, mulai di sandbox). Cara kerjanya:
+  - Tombol "Upgrade to Pro" membuka jendela pembayaran Paddle (overlay) di atas halaman. User harus login dulu; kalau belum, tombol membawa ke halaman login. Email user sudah terisi, dan id user ikut dikirim ke Paddle (`custom_data.user_id`).
+  - Setelah bayar, Paddle mengirim kabar ke server kita (webhook). Server memeriksa tanda tangan rahasia di header `Paddle-Signature`. Kabar yang tanda tangannya salah, tidak ada, atau lebih tua dari 5 menit ditolak.
+  - Status `active` atau `trialing` → Pro.
+  - User membatalkan langganan → tetap Pro sampai akhir masa yang sudah dibayar (tanggalnya disimpan di kolom `pro_until`). Saat masa itu habis, Paddle mengirim `subscription.canceled` → Free.
+  - `past_due` (pembayaran bulanan gagal) → tetap Pro dulu, karena Paddle akan mencoba menagih lagi beberapa kali. Kalau semua percobaan gagal, Paddle membatalkan langganan → Free. Artinya user bisa memakai Pro beberapa hari tanpa bayar; ini disengaja.
+  - Kabar lama yang datang terlambat tidak menimpa kabar yang lebih baru.
+  - Kabar untuk user yang tidak dikenal, atau tanpa user id, dijawab dengan aman (200) dan tidak mengubah apa pun.
+- Kalau nanti ganti penyedia pembayaran (misalnya Dodo Payments atau Creem), yang perlu diganti hanya:
+  - `src/lib/billing/paddle.ts` (cek tanda tangan + baca kabar, di server)
+  - `src/lib/billing/paddle-checkout.ts` (buka jendela bayar, di browser)
+  - satu baris di `src/lib/billing/provider.ts` dan satu baris di `src/lib/billing/checkout.ts` yang menunjuk ke file itu
+  - tes dan nama env-nya
+  Route webhook (`/api/webhooks/billing`), `/api/checkout`, tombol upgrade, dan penyimpanan plan di database tidak perlu diubah.
 - Hasil AI selalu dirapikan di server: judul paling panjang 140 huruf, tepat 13 tag, tiap tag paling panjang 20 huruf.
 - Kalau Gemini sibuk (error 429 sementara), user melihat "Our AI is busy, try again in a few minutes." Kalau kuota harian Gemini habis untuk semua user, user melihat pesan terpisah "out of AI capacity for today, come back after 00:00 UTC" (sesuai desain).
 - Kalau kredit/billing Gemini habis (HTTP 402, "prepayment credits are depleted", seperti key pemilik sekarang), user melihat "Our AI isn't set up yet. Please try again later." dan bukan "AI busy", karena menunggu tidak akan memperbaikinya. Pemilik perlu isi kredit di AI Studio.
 - Field baru "Material" (opsional) sesuai desain, ikut dikirim ke AI.
-- 44 tes otomatis lulus. `npm run build` lulus.
+- 51 tes otomatis lulus. `npm run build` lulus.
 - Preview lokal sedang jalan di http://localhost:3000 (tanpa kunci API).
 
 Belum:
-- Belum dicoba dengan Supabase dan Lemon Squeezy yang asli, karena kuncinya belum ada. Key Gemini pemilik sudah ada di `.env.local`, tapi kreditnya habis (HTTP 402), jadi generate sungguhan juga belum bisa dicoba. Semua sudah dites dengan versi palsu (fake).
+- Belum dicoba dengan Supabase dan Paddle yang asli, karena kuncinya belum ada. Jendela pembayaran Paddle belum pernah terbuka sungguhan (butuh client token sandbox). Yang sudah dicek di browser: tombol Upgrade saat belum login membawa ke /login. Key Gemini pemilik sudah ada di `.env.local`, tapi kreditnya habis (HTTP 402), jadi generate sungguhan juga belum bisa dicoba. Semua sudah dites dengan versi palsu (fake).
 - Belum dites di Supabase lokal milik DevOps: saya cek port 54321 dan tidak ada yang jalan, jadi tidak bisa. Sebagai gantinya, file SQL (kedua migration) dijalankan di PGlite (Postgres ringan di dalam tes). PGlite menjalankan perintah satu per satu, jadi tes "banyak permintaan sekaligus" di sana bukan balapan sungguhan. Perlu dites ulang di Supabase asli.
 - Tanpa kunci, tombol "Email me a sign-in link" hanya menampilkan pesan error yang ramah (login belum bisa jalan).
 - Halaman Terms/Privacy masih memakai placeholder email kontak (menunggu pemilik).
@@ -29,15 +42,29 @@ Belum:
 Cek SELESAI JIKA:
 - [ ] generate menghasilkan judul, 13 tag, dan deskripsi. Cara cek: isi `.env`, jalankan `npm run dev`, buka http://localhost:3000, isi "What are you selling?", tekan "Write my listing", login lewat email, lalu tekan lagi. Harus keluar judul, 13 tag, dan deskripsi. (Lulus dengan AI palsu di tes; belum dengan Gemini asli. Butuh GEMINI_API_KEY dan project Supabase.)
 - [ ] percobaan ke-4 dalam sehari muncul pesan "limit habis". Cara cek: dengan akun Free, generate 4 kali. Yang ke-4 harus muncul "Daily limit reached (3/3). Upgrade to Pro for unlimited." dan tombol upgrade. (Lulus di tes dengan data palsu dan SQL asli di PGlite; belum di Supabase asli.)
-- [ ] pembayaran test Lemon Squeezy bikin user jadi Pro. Cara cek: login, buka /pricing, klik "Upgrade to Pro for $9/month", bayar dengan kartu test 4242 4242 4242 4242. Kembali ke situs: /pricing harus menulis akun sudah Pro, dan di halaman utama tertulis "Pro: no daily limit". (Tanda tangan webhook dan perubahan Free/Pro lulus di tes palsu; belum dengan akun test Lemon Squeezy asli. Butuh akun Lemon Squeezy dan URL situs yang bisa diakses dari internet.)
+- [ ] pembayaran test Paddle (sandbox) bikin user jadi Pro. Lihat "Cara tes dengan akun sandbox Paddle" di bawah. (Tanda tangan webhook dan perubahan Free/Pro lulus di tes palsu; belum dengan akun sandbox Paddle asli.)
+
+Cara tes dengan akun sandbox Paddle (uang tidak sungguhan):
+1. Pemilik membuat akun sandbox Paddle. Akun sandbox terpisah dari akun asli. Daftarnya lewat halaman sandbox di developer.paddle.com.
+2. Di dashboard sandbox:
+   - Buat produk "ListingSpark Pro" dengan harga $9 per bulan. Salin id harganya (`pri_...`) → `NEXT_PUBLIC_PADDLE_PRICE_ID_PRO`.
+   - Developer tools → Authentication: buat client-side token (diawali `test_`) → `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN`.
+   - Checkout settings: isi "default payment link" (alamat situs, misalnya halaman /pricing). Untuk production, Paddle juga harus menyetujui domain situs.
+   - Developer tools → Notifications: buat tujuan webhook ke `<alamat situs>/api/webhooks/billing`, pilih event `subscription.created`, `subscription.activated`, `subscription.updated`, `subscription.canceled`, `subscription.past_due`, `subscription.paused`, `subscription.resumed`, `subscription.trialing`. Salin secret-nya (diawali `pdl_ntfset_`) → `PADDLE_WEBHOOK_SECRET`.
+3. Isi `NEXT_PUBLIC_PADDLE_ENV=sandbox` dan tiga nilai di atas, lalu restart/build ulang (`NEXT_PUBLIC_*` dibaca saat build).
+4. Situs harus bisa diakses dari internet supaya webhook Paddle sampai (localhost tidak bisa; pakai staging atau tunnel).
+5. Login, buka /pricing, klik "Upgrade to Pro for $9/month". Di jendela Paddle bayar dengan kartu test `4242 4242 4242 4242`, nama bebas, tanggal kedaluwarsa kapan saja di masa depan, CVC 3 angka apa saja (docs Paddle tidak menyebut CVC khusus). Kartu test lain (ditolak, 3DS) ada di halaman "Test payment method" di docs Paddle.
+6. Setelah bayar, situs kembali ke /pricing. Dalam ±1 menit, muat ulang: harus tertulis "You are on Pro", dan di halaman utama "Pro: no daily limit".
+7. Tes batal: di dashboard sandbox batalkan langganan "at end of billing period" → user tetap Pro. Batalkan "immediately" → user kembali Free.
 
 Sudah diputuskan (PM Max, 2026-12-19):
-- Langganan yang dibatalkan ("cancelled") tetap Pro sampai masa bayarnya habis ("expired"), baru kembali ke Free. Sudah begitu di kode.
+- Langganan yang dibatalkan tetap Pro sampai masa bayarnya habis, baru kembali ke Free. Sudah begitu di kode (versi Paddle).
+- Pembayaran memakai Paddle Billing, bukan Lemon Squeezy. Kode dibuat mudah diganti ke penyedia lain (lihat di atas).
 - Model AI bawaan sekarang `gemini-3.5-flash-lite` (lebih hemat kuota gratis). Bisa diganti lewat env GEMINI_MODEL.
 
 Butuh keputusan:
 1. Email kontak untuk halaman Terms/Privacy (dan untuk permintaan hapus data). Sekarang tertulis placeholder yang jelas "[CONTACT EMAIL PLACEHOLDER]" di `src/lib/contact.ts`; ganti dengan email asli sebelum launch.
-2. Perbedaan kecil dengan desain (saya ikuti spec/PM): judul kotak limit memakai kalimat persis dari spec ("Daily limit reached (3/3)..."); tombol Upgrade di kotak limit langsung ke checkout Lemon Squeezy; tampilan sign-in muncul di panel hasil (desain tidak punya keadaan ini, karena desain belum mengenal aturan "login saat menekan tombol").
+2. Perbedaan kecil dengan desain (saya ikuti spec/PM): judul kotak limit memakai kalimat persis dari spec ("Daily limit reached (3/3)..."); tombol Upgrade di kotak limit langsung membuka checkout Paddle; tampilan sign-in muncul di panel hasil (desain tidak punya keadaan ini, karena desain belum mengenal aturan "login saat menekan tombol").
 3. Next.js 16 memberi peringatan bahwa `middleware.ts` sudah usang (penggantinya `proxy.ts`). Saya tetap pakai `middleware.ts` karena `proxy.ts` di Cloudflare (OpenNext) masih eksperimental. Aman untuk sekarang.
 
 Permintaan ke DEVOPS (Mercy):
@@ -48,21 +75,25 @@ Permintaan ke DEVOPS (Mercy):
   - `NEXT_PUBLIC_SITE_URL`: alamat publik situs, dipakai untuk link login di email.
   - `GEMINI_API_KEY`: API key Google AI Studio (free tier).
   - `GEMINI_MODEL`: opsional, nama model Gemini; kosong = `gemini-3.5-flash-lite`.
-  - `LEMONSQUEEZY_CHECKOUT_URL`: link checkout varian Pro $9/bulan (mode test dulu).
-  - `LEMONSQUEEZY_WEBHOOK_SECRET`: signing secret webhook Lemon Squeezy.
+  - `NEXT_PUBLIC_PADDLE_ENV`: `sandbox` atau `production`. Selain `production` dianggap sandbox.
+  - `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN`: client-side token Paddle (`test_...` di sandbox, `live_...` di production). Aman untuk browser.
+  - `NEXT_PUBLIC_PADDLE_PRICE_ID_PRO`: id harga Pro $9/bulan (`pri_...`).
+  - `PADDLE_WEBHOOK_SECRET`: secret tujuan webhook Paddle (`pdl_ntfset_...`), HANYA di server.
+  - Hapus semua `LEMONSQUEEZY_*` dari `.env.example` dan secret; kode tidak membacanya lagi. Tidak perlu `PADDLE_API_KEY`.
   - `PRO_DAILY_CAP`: opsional, batas diam-diam per hari untuk user Pro; kosong = 200.
   - Catatan: variabel `NEXT_PUBLIC_*` harus sudah ada saat build, bukan hanya saat runtime.
 - Migration (jalankan urut):
   1. `supabase/migrations/20261219000000_listingspark_init.sql`: tabel profiles + daily_usage, RLS, fungsi consume_generation / refund_generation / usage_status, trigger buat profile saat user daftar.
   2. `supabase/migrations/20261219010000_pro_daily_cap.sql`: mengganti consume_generation agar punya batas harian Pro (parameter `p_pro_limit`, bawaan 200).
+  3. `supabase/migrations/20261219020000_billing_provider_neutral.sql` (BARU): kolom `ls_customer_id`/`ls_subscription_id` diganti nama jadi `billing_customer_id`/`billing_subscription_id`, ditambah `pro_until` dan `billing_event_at`. Tolong jalankan di Supabase lokal juga.
 - Build Cloudflare: `npx opennextjs-cloudflare build` (lalu `npx opennextjs-cloudflare deploy`). Butuh wrangler.jsonc: `main: ".open-next/worker.js"`, `assets: { directory: ".open-next/assets", binding: "ASSETS" }`, `compatibility_flags: ["nodejs_compat", "global_fetch_strictly_public"]`, `compatibility_date` minimal `2024-09-23`. Saya sudah membuat `open-next.config.ts` versi minimum (`defineCloudflareConfig({})`) supaya build jalan; silakan ambil alih.
 - Supabase Auth: tambahkan `<NEXT_PUBLIC_SITE_URL>/auth/callback` dan `http://localhost:3000/auth/callback` ke Redirect URLs; Site URL = alamat situs.
-- Lemon Squeezy: webhook ke `<NEXT_PUBLIC_SITE_URL>/api/webhooks/lemonsqueezy`, event: subscription_created, subscription_updated, subscription_cancelled, subscription_expired (opsional: subscription_resumed, subscription_paused, subscription_unpaused).
+- Paddle: webhook ke `<NEXT_PUBLIC_SITE_URL>/api/webhooks/billing`. Event: lihat "Cara tes dengan akun sandbox Paddle" di atas. Untuk production, domain situs harus disetujui Paddle dulu.
 - Supabase lokal: saat saya cek, port 54321 tidak menyala. Kalau sudah jalan, jalankan kedua migration lalu tolong tes kuota dengan banyak permintaan bersamaan di Postgres asli.
 
 Permintaan ke GITHUB (Kathline):
 - Push branch `dev` setelah repo dibuat (belum ada remote).
-- Nama secret (nilai dari pemilik/Mercy): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `NEXT_PUBLIC_SITE_URL`, `GEMINI_API_KEY`, `GEMINI_MODEL` (opsional), `LEMONSQUEEZY_CHECKOUT_URL`, `LEMONSQUEEZY_WEBHOOK_SECRET`, `PRO_DAILY_CAP` (opsional). CI tes (`npm test`) tidak butuh secret apa pun.
+- Nama secret (nilai dari pemilik/Mercy): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `NEXT_PUBLIC_SITE_URL`, `GEMINI_API_KEY`, `GEMINI_MODEL` (opsional), `NEXT_PUBLIC_PADDLE_ENV`, `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN`, `NEXT_PUBLIC_PADDLE_PRICE_ID_PRO`, `PADDLE_WEBHOOK_SECRET`, `PRO_DAILY_CAP` (opsional). CI tes (`npm test`) tidak butuh secret apa pun.
 
 Teknis:
 - Branch: `dev`. Commit: 75453f5 (scaffold), eb69d53 (validasi, Gemini, SQL kuota, webhook + tes), 0b886b7 (UI awal, login, API routes), 110327c (field material, pesan kuota harian Gemini), ddf21e8 (batas harian Pro), 501546b (port desain + alur tanpa login), 026d3fb (Terms/Privacy), lalu commit HANDOFF ini.
@@ -71,13 +102,13 @@ Teknis:
   - `src/lib/listing/validate.ts`, `produce.ts`: pembersihan judul/tag/deskripsi, retry, isi tag sampai 13.
   - `src/lib/ai/gemini.ts`, `prompt.ts`: adapter Gemini; error 429 sementara → `ai_busy`, kuota per hari → `ai_quota`.
   - `src/lib/usage/*`: kuota harian via RPC Postgres (Free 3, Pro cap `PRO_DAILY_CAP`/200 → kode `daily_cap`), refund saat AI gagal.
-  - `src/lib/billing/*`: verifikasi HMAC webhook, mapping status → plan, URL checkout dengan `checkout[custom][user_id]`.
+  - `src/lib/billing/*`: `types.ts` + `webhook.ts` + `supabase-plan-store.ts` netral (tidak tahu soal Paddle); `paddle.ts` (cek `Paddle-Signature`, baca event subscription) dan `paddle-checkout.ts` (Paddle.js overlay, `@paddle/paddle-js`); `provider.ts` / `checkout.ts` = titik ganti penyedia. Tombol: `src/components/UpgradeButton.tsx`.
   - `src/components/Generator.tsx` (keadaan: example, signin, empty, loading, success, error-service, error-ai-quota, limit, daily-cap; catatan disimpan di localStorage `listingspark:notes` sebelum login), `src/components/SiteNav.tsx`, `src/app/globals.css` (dari styles.css desain).
-  - Halaman: `src/app/page.tsx`, `pricing`, `login`, `terms`, `privacy`; API: `api/generate`, `api/checkout`, `api/webhooks/lemonsqueezy`, `auth/callback`, `auth/signout`; `src/middleware.ts`.
+  - Halaman: `src/app/page.tsx`, `pricing`, `login`, `terms`, `privacy`; API: `api/generate`, `api/checkout` (memberi id + email user untuk checkout), `api/webhooks/billing`, `auth/callback`, `auth/signout`; `src/middleware.ts`.
   - `supabase/migrations/*.sql`, `tests/*.test.ts` + `tests/fakes/*`.
 - Cara jalan: `npm install`, buat `.env` berisi env var di atas, `npm run dev` → http://localhost:3000.
 - Preview tanpa kunci (`npm run dev`): /, /pricing, /login, /terms, /privacy tampil (dicek: semua 200 dan dicek di browser). Bisa: lihat form, contoh hasil, salin contoh, lihat harga dan halaman legal; menekan "Write my listing" memunculkan kotak login dan catatan tetap tersimpan setelah reload. Tidak bisa: login, generate sungguhan, checkout (butuh kunci).
-- Cara tes: `npm test` (44 tes, tanpa kunci asli), `npm run lint` (tsc), `npm run build`.
+- Cara tes: `npm test` (51 tes, tanpa kunci asli), `npm run lint` (tsc), `npm run build`.
 - Cek build Cloudflare tanpa wrangler: `npx opennextjs-cloudflare build --skipWranglerConfigCheck`.
 
 Next: QA
