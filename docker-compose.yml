@@ -1,0 +1,32 @@
+# Base compose file — shared by every environment. Never run it alone; always
+# combine it with exactly one override:
+#
+#   dev:      docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+#   staging:  docker compose --env-file .env.staging -f docker-compose.yml -f docker-compose.staging.yml up --build
+#   prod:     docker compose --env-file .env.prod    -f docker-compose.yml -f docker-compose.prod.yml    up --build
+#
+# Or use the npm scripts: docker:dev / docker:staging / docker:prod.
+#
+# Real staging/production run on Cloudflare Workers. The staging/prod overrides
+# only build the production image locally and point it at that environment's
+# Supabase project for smoke testing. Each override sets its own compose
+# project name, network, volumes, port and env file so environments never share
+# state or credentials.
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      NEXT_TELEMETRY_DISABLED: "1"
+    # Lets the container reach services published on the host
+    # (local Supabase from `supabase start`). Built-in on Docker Desktop,
+    # needed explicitly on Linux/CI.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: "no"

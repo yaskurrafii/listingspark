@@ -1,0 +1,61 @@
+// Cloudflare Workers config for ListingSpark (Next.js via @opennextjs/cloudflare).
+//
+// Environments:
+//   (top level)      -> local preview only (`npm run preview`). Worker name
+//                       "listingspark-local" so a bare `wrangler deploy` can never
+//                       overwrite production.
+//   env.staging      -> worker "listingspark-staging" (listingspark-staging.<acct>.workers.dev)
+//   env.production   -> worker "listingspark"         (listingspark.<acct>.workers.dev)
+//
+// Secrets are NEVER stored here. Set them per environment:
+//   npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY --env staging
+//   npx wrangler secret put GEMINI_API_KEY            --env staging
+//   npx wrangler secret put LEMONSQUEEZY_API_KEY      --env staging
+//   npx wrangler secret put LEMONSQUEEZY_WEBHOOK_SECRET --env staging
+//   (repeat with --env production)
+// For local `npm run preview`, put dev values in .dev.vars (gitignored).
+//
+// Note: `vars` and `services` are NOT inherited by named environments in
+// wrangler, so each env repeats them.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "listingspark-local",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "services": [
+    { "binding": "WORKER_SELF_REFERENCE", "service": "listingspark-local" }
+  ],
+  "vars": {
+    "APP_ENV": "development"
+  },
+
+  "env": {
+    "staging": {
+      "name": "listingspark-staging",
+      "workers_dev": true,
+      "services": [
+        { "binding": "WORKER_SELF_REFERENCE", "service": "listingspark-staging" }
+      ],
+      "vars": {
+        "APP_ENV": "staging"
+      }
+    },
+    "production": {
+      "name": "listingspark",
+      "workers_dev": true,
+      "services": [
+        { "binding": "WORKER_SELF_REFERENCE", "service": "listingspark" }
+      ],
+      "vars": {
+        "APP_ENV": "production"
+      }
+    }
+  }
+}

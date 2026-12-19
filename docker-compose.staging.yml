@@ -1,0 +1,38 @@
+# STAGING override: production build pointed at the STAGING Supabase project.
+# Local smoke test only — the real staging app is the Cloudflare Worker
+# `listingspark-staging`.
+#
+#   docker compose --env-file .env.staging -f docker-compose.yml -f docker-compose.staging.yml up --build
+#
+# --env-file is required: NEXT_PUBLIC_* values are baked into the bundle at
+# build time, so compose needs them for build args.
+
+name: listingspark-staging
+
+services:
+  app:
+    build:
+      target: runner
+      args:
+        APP_ENV: staging
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:?set NEXT_PUBLIC_SITE_URL in .env.staging}
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:?set NEXT_PUBLIC_SUPABASE_URL in .env.staging}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:?set NEXT_PUBLIC_SUPABASE_ANON_KEY in .env.staging}
+    image: listingspark:${APP_VERSION:-0.1.0}-staging
+    env_file:
+      - path: .env.staging
+        required: true
+    environment:
+      APP_ENV: staging
+    read_only: true
+    tmpfs:
+      - /tmp:uid=1000,gid=1000,mode=1777
+      - /app/.next/cache:uid=1000,gid=1000,mode=0755
+    ports:
+      - "127.0.0.1:${STAGING_APP_PORT:-3001}:3000"
+    networks:
+      - staging
+
+networks:
+  staging:
+    name: listingspark-staging-net

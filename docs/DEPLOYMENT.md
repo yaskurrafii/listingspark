@@ -1,0 +1,126 @@
+# ListingSpark — environments, databases, migrations, deploy
+
+Budget is $0: Cloudflare Workers free plan on `*.workers.dev`, Supabase free plan
+(2 projects), Gemini free tier, Lemon Squeezy **test mode**. No custom domain.
+
+## 1. Environments at a glance
+
+| | dev | staging | production |
+|---|---|---|---|
+| Runs on | your machine (`npm run dev` or `npm run docker:dev`) | Cloudflare Worker `listingspark-staging` | Cloudflare Worker `listingspark` |
+| URL | http://127.0.0.1:3000 | https://listingspark-staging.&lt;acct&gt;.workers.dev | https://listingspark.&lt;acct&gt;.workers.dev |
+| Database | **local** Supabase (`npx supabase start`) | Supabase project `listingspark-staging` | Supabase project `listingspark-prod` |
+| Env file (gitignored) | `.env.dev` | `.env.staging` | `.env.prod` |
+| Wrangler env | top level (`listingspark-local`, preview only) | `--env staging` | `--env production` |
+| Secrets | `.env.dev` / `.dev.vars` | `wrangler secret put … --env staging` | `wrangler secret put … --env production` |
+| Lemon Squeezy | test mode | test mode | test mode (until a paid launch is decided) |
+| Compose project / port | `listingspark-dev` / 3000 | `listingspark-staging` / 3001 | `listingspark-prod` / 3002 |
+
+### Three separate databases
+
+1. **dev** — Supabase local stack via the Supabase CLI (Docker). Data lives in
+   Docker volumes owned by the CLI (`supabase_db_listingspark`, …). Nothing leaves
+   your machine. Auth emails (magic links) land in the local mail catcher shown by
+   `npm run db:status` (port 54324), not in real inboxes.
+2. **staging** — Supabase free project #1, name it `listingspark-staging`.
+3. **production** — Supabase free project #2, name it `listingspark-prod`.
+
+The free plan allows exactly 2 active projects, so there is no spare: don't create
+throwaway projects on the same org.
+
+**Isolation rules (enforced by `scripts/_env-guard.mjs`):**
+- `NEXT_PUBLIC_SUPABASE_URL` must equal `https://$SUPABASE_PROJECT_REF.supabase.co`.
+- Staging refuses to run if its ref equals `SUPABASE_PROD_PROJECT_REF`; production
+  refuses the staging ref (`SUPABASE_STAGING_PROJECT_REF`).
+- Staging/prod refuse local URLs; `scripts/env-dev.mjs` refuses non-local URLs.
+- Production deploys/migrations need `CONFIRM_PRODUCTION_DEPLOY=yes` /
+  `CONFIRM_PRODUCTION_MIGRATION=yes`.
+- Use different keys per env (Gemini key, Lemon Squeezy API key + webhook secret,
+  Supabase service role key all differ by project anyway).
+
+In each Supabase project set **Authentication → URL Configuration**:
+- Site URL = that environment's workers.dev URL
+- Redirect URLs = `<site url>/**`
+Staging must never list the prod URL and vice versa.
+
+## 2. Local development
+
+```sh
+npm ci
+npm run db:start          # npx supabase start (needs Docker running). First run pulls images.
+npm run env:dev           # writes .env.dev from `supabase status` (local keys only)
+npm run db:migrate:local  # apply new migrations to the local DB
+
+# either native…
+cp .env.dev .env.development.local && npm run dev   # see note below
+# …or in Docker (hot reload, runs as non-root):
+npm run docker:dev        # http://127.0.0.1:3000
+```
+
+Note on native `npm run dev`: Next.js only auto-loads `.env`, `.env.local`,
+`.env.development`. Simplest: `cp .env.dev .env.development.local` (gitignored by
+`.env.*`). Docker mode reads `.env.dev` directly.
+
+Inside the container, server code reaches Supabase at
+`SUPABASE_URL=http://host.docker.internal:54321` while the browser keeps
+`NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321` (see HANDOFF request to CODER).
+
+Stop: `docker compose -f docker-compose.yml -f docker-compose.dev.yml down`
+(no `-v`; volumes are kept) and `npm run db:stop` (keeps local DB data).
+`npx supabase db reset` wipes and re-seeds the **local** DB only — never run it
+with `--linked`.
+
+## 3. Migrations (Supabase CLI, `supabase/migrations/`)
+
+Always **dev → staging → production**, the same SQL files, never edited after
+they reach staging.
+
+1. Create: `npm run db:migration:new -- <short_name>` → `supabase/migrations/<timestamp>_<short_name>.sql`
+2. Apply locally: `npm run db:migrate:local`, test the app, commit the file.
+3. Staging (after merge to the staging branch / by CI):
+   `npm run db:push:staging` (dry run, lists pending) → `npm run db:push:staging -- --apply`
+4. Verify staging app.
+5. Production (manual approval):
+   `npm run db:push:production` (dry run) →
+   `CONFIRM_PRODUCTION_MIGRATION=yes npm run db:push:production -- --apply`
+
+Migrations must be backward compatible with the currently deployed code
+(expand → deploy code → contract later), because DB push and worker deploy are
+separate steps. `db push` only applies new files; nothing here resets or drops.
+
+## 4. Cloudflare Workers deploy
+
+Config: `wrangler.jsonc` (`env.staging` → `listingspark-staging`,
+`env.production` → `listingspark`) and `open-next.config.ts`.
+
+One-time per environment (person with the Cloudflare account):
+```sh
+npx wrangler login     # or CLOUDFLARE_API_TOKEN in CI
+for s in SUPABASE_SERVICE_ROLE_KEY GEMINI_API_KEY LEMONSQUEEZY_API_KEY LEMONSQUEEZY_WEBHOOK_SECRET; do
+  npx wrangler secret put $s --env staging
+done
+# later, same with --env production
+```
+
+Deploy:
+```sh
+npm run deploy:staging:dry   # OpenNext build + wrangler --dry-run (uploads nothing)
+npm run deploy:staging       # build + deploy listingspark-staging
+CONFIRM_PRODUCTION_DEPLOY=yes npm run deploy:production
+```
+`npm run deploy` (bare) is intentionally disabled.
+
+`NEXT_PUBLIC_*` values are compiled into the bundle, so the build must run with
+the target environment's values (from `.env.<target>` locally or CI secrets).
+`scripts/deploy.mjs` refuses to build if `.env`, `.env.local` or
+`.env.production*` exist, because Next would mix them in.
+
+## 5. Docker (local dev + CI only)
+
+- `Dockerfile` targets: `dev` (next dev) and `runner` (standalone `next start`,
+  ~small alpine image). All run as user `node` (uid 1000).
+- `docker-compose.yml` + one of `docker-compose.{dev,staging,prod}.yml`. Each
+  override has its own project name, network (`listingspark-<env>-net`), volumes,
+  env file and host port, so environments never share state.
+- Staging/prod overrides are for local smoke tests of a production build only;
+  prod requires `APP_VERSION` (pinned tag, never `latest`).
