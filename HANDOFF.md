@@ -106,8 +106,8 @@ Next: MERCY (branch infra di-push ke repo ini lewat PR ke `dev`, kirim nama secr
 - `.env.example` (komentar, tanpa nilai); `.env.dev` lokal dibuat dari `supabase status` (gitignored, tidak di-commit).
 - 3 DB: dev = Supabase lokal (CLI), staging dan prod = 2 project Supabase free terpisah. Dokumen: `docs/DEPLOYMENT.md`.
 - `wrangler.jsonc`: top-level `listingspark-local` (deploy polos tidak bisa kena prod), `env.staging` = `listingspark-staging`, `env.production` = `listingspark`. Secret hanya lewat `wrangler secret put`.
-- Migrasi di `supabase/migrations`, urutan dev → staging → prod (`npm run db:migrate:local` → `db:push:staging` → `db:push:production`, default `--dry-run`, prod butuh `CONFIRM_PRODUCTION_MIGRATION=yes`).
-- Skrip deploy `scripts/deploy.mjs` (+ guard `_env-guard.mjs`): menolak URL Supabase lokal, ref yang tidak cocok, staging yang pakai ref prod, file `.env`/`.env.local` yang bisa bocor ke build. `npm run deploy` polos dimatikan. Tidak ada GitHub Actions (untuk Kathline).
+- Migrasi di `supabase/migrations`, urutan dev → staging → prod, koneksi lewat `SUPABASE_DB_URL` project itu sendiri (`supabase db push --remote=<url>`, tanpa `supabase link`/token akun) (`npm run db:migrate:local` → `db:push:staging` → `db:push:production`, default `--dry-run`, prod butuh `CONFIRM_PRODUCTION_MIGRATION=yes`).
+- Skrip deploy `scripts/deploy.mjs` (+ guard `_env-guard.mjs`): menolak URL Supabase lokal, ref yang tidak cocok, staging yang menyimpan `SUPABASE_PROD_PROJECT_REF`/`SUPABASE_ACCESS_TOKEN`, prod tanpa `SUPABASE_PROD_PROJECT_REF` yang cocok, file `.env`/`.env.local` yang bisa bocor ke build. `npm run deploy` polos dimatikan. Tidak ada GitHub Actions (untuk Kathline).
 - Verifikasi lokal (lulus): `compose config` 3 env; build image runner + dev; cek non-root; GET semua halaman 200; Supabase lokal + 2 migrasi; tes kuota paralel di Postgres (Free 25 request → 3 lolos; Pro cap 10 → pas 10); login magic link lewat app Docker di 3001 (Mailpit → `/auth/callback` → masuk, "3 of 3 free listings left"); refund saat AI gagal (used tetap 0); batas harian lewat app (used=3 → "Daily limit reached (3/3)"); `opennextjs-cloudflare build --env staging` + `wrangler deploy --dry-run` dengan nilai palsu (exit 0, binding `WORKER_SELF_REFERENCE`, `ASSETS`, `APP_ENV=staging`). Tidak ada deploy sungguhan.
 - Perbaikan: `next dev` di container dulu `--hostname 0.0.0.0` → callback redirect ke `http://0.0.0.0:3000` (login rusak). Sekarang listen di port yang sama dengan host (3001) tanpa `--hostname`.
 
@@ -117,6 +117,7 @@ Next: MERCY (branch infra di-push ke repo ini lewat PR ke `dev`, kirim nama secr
 
 **Butuh keputusan (owner/PM)**
 - Kunci Gemini: buat kunci dari project AI Studio yang masih free tier (tanpa billing prabayar), atau isi saldo. Tanpa itu semua generate gagal.
+- Cloudflare staging: akun terpisah (gratis) supaya token staging tidak bisa deploy Worker prod, atau satu akun dengan token prod hanya di environment production + required reviewer.
 
 **Permintaan ke CODER (Jannice), bukan diubah oleh DevOps**
 - (Sudah dikerjakan di dev 3b5f853: HTTP 402 kredit habis → `ai_not_configured`.)
@@ -135,6 +136,8 @@ Next: KATHLINE — CI staging (tanpa deploy prod otomatis):
 1. `npm ci` → `npm run lint` → `npm test`.
 2. `npm run db:push:staging` (dry-run), lalu dengan `-- --apply` setelah review.
 3. `npm run deploy:staging` (= `node scripts/deploy.mjs staging`).
-- GitHub environment `staging` — secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`; variables (tidak rahasia): `SUPABASE_PROJECT_REF`, `SUPABASE_PROD_PROJECT_REF`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_APP_ENV=staging`.
+- GitHub environment `staging` — secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SUPABASE_DB_URL` (session pooler URL project staging); variables (tidak rahasia): `SUPABASE_PROJECT_REF`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_APP_ENV=staging`. JANGAN taruh `SUPABASE_PROD_PROJECT_REF`, `SUPABASE_ACCESS_TOKEN` atau `CONFIRM_PRODUCTION_*` di staging: skrip staging menolak jalan kalau ada.
+- GitHub environment `production` (nanti, dengan required reviewer): secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SUPABASE_DB_URL` (project prod); variables `SUPABASE_PROJECT_REF`, `SUPABASE_PROD_PROJECT_REF` (= ref prod, hanya di sini), opsional `SUPABASE_STAGING_PROJECT_REF`, plus `NEXT_PUBLIC_*`.
+- Catatan isolasi: token Cloudflare berlaku untuk seluruh akun (tidak bisa dibatasi per Worker). Skrip deploy mengunci nama Worker per target; untuk isolasi penuh pakai akun Cloudflare gratis terpisah untuk staging (keputusan PM/owner).
 - Cloudflare Worker `listingspark-staging` (`wrangler secret put <NAME> --env staging`): `SUPABASE_SECRET_KEY`, `GEMINI_API_KEY`, `LEMONSQUEEZY_CHECKOUT_URL`, `LEMONSQUEEZY_WEBHOOK_SECRET`; opsional `GEMINI_MODEL`, `PRO_DAILY_CAP`.
 - Supabase staging: Auth Site URL = URL workers.dev staging, Redirect URLs `<site>/**`. Lemon Squeezy test webhook → `<site>/api/webhooks/lemonsqueezy`.

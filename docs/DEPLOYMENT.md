@@ -30,8 +30,19 @@ throwaway projects on the same org.
 
 **Isolation rules (enforced by `scripts/_env-guard.mjs`):**
 - `NEXT_PUBLIC_SUPABASE_URL` must equal `https://$SUPABASE_PROJECT_REF.supabase.co`.
-- Staging refuses to run if its ref equals `SUPABASE_PROD_PROJECT_REF`; production
-  refuses the staging ref (`SUPABASE_STAGING_PROJECT_REF`).
+- Staging holds **nothing** that can reach prod. Staging scripts refuse to run if
+  `SUPABASE_PROD_PROJECT_REF`, `SUPABASE_ACCESS_TOKEN` (account-wide, opens every
+  project) or a `CONFIRM_PRODUCTION_*` flag is present in their environment.
+- Migrations connect with `SUPABASE_DB_URL` (that project's own pooler URL,
+  `supabase db push --remote=<url>`), never `supabase link` + account token. The
+  guard checks the URL belongs to `SUPABASE_PROJECT_REF` and is not local.
+- `SUPABASE_PROD_PROJECT_REF` lives only in the production environment and must
+  equal its `SUPABASE_PROJECT_REF`; production optionally refuses the staging ref
+  (`SUPABASE_STAGING_PROJECT_REF`).
+- Cloudflare API tokens are account-wide (they can't be limited to one Worker).
+  The deploy script hard-codes the Worker name per target, but for full isolation
+  use a separate (free) Cloudflare account for staging, or keep the production
+  token only in the production environment with required reviewers.
 - Staging/prod refuse local URLs; `scripts/env-dev.mjs` refuses non-local URLs.
 - Production deploys/migrations need `CONFIRM_PRODUCTION_DEPLOY=yes` /
   `CONFIRM_PRODUCTION_MIGRATION=yes`.
@@ -81,7 +92,7 @@ Magic-link login locally: enter any email at `/login`, open Mailpit
 Stop: `docker compose -f docker-compose.yml -f docker-compose.dev.yml down`
 (no `-v`; volumes are kept) and `npm run db:stop` (keeps local DB data).
 `npx supabase db reset` wipes and re-seeds the **local** DB only — never run it
-with `--linked`.
+with `--remote`.
 
 ## 3. Migrations (Supabase CLI, `supabase/migrations/`)
 

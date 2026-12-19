@@ -33,7 +33,7 @@ export function requireVars(names) {
 }
 
 // The Supabase URL must belong to the project ref declared for this target,
-// and staging must never use the production ref.
+// staging must hold nothing that reaches prod, production must match its own ref.
 export function assertSupabaseProject(targetName) {
   const ref = process.env.SUPABASE_PROJECT_REF;
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -51,14 +51,46 @@ export function assertSupabaseProject(targetName) {
       fail(`NEXT_PUBLIC_SUPABASE_URL (${host}) does not match SUPABASE_PROJECT_REF (${ref}).`);
     }
   }
-  const prodRef = process.env.SUPABASE_PROD_PROJECT_REF;
-  const stagingRef = process.env.SUPABASE_STAGING_PROJECT_REF;
-  if (targetName === "staging" && prodRef && ref === prodRef) {
-    fail(`Staging is configured with the PRODUCTION Supabase project ref. Refusing.`);
+  if (targetName === "staging") assertNoProdAccess();
+  if (targetName === "production") {
+    // The prod ref lives ONLY in the production environment and must match.
+    const prodRef = process.env.SUPABASE_PROD_PROJECT_REF;
+    if (!prodRef) fail("Production needs SUPABASE_PROD_PROJECT_REF (set only in the production environment).");
+    if (ref !== prodRef) fail("SUPABASE_PROJECT_REF does not equal SUPABASE_PROD_PROJECT_REF. Refusing.");
+    const stagingRef = process.env.SUPABASE_STAGING_PROJECT_REF;
+    if (stagingRef && ref === stagingRef) {
+      fail("Production is configured with the STAGING Supabase project ref. Refusing.");
+    }
   }
-  if (targetName === "production" && stagingRef && ref === stagingRef) {
-    fail(`Production is configured with the STAGING Supabase project ref. Refusing.`);
+}
+
+// Staging must not even HOLD a way to reach production: no prod ref, and no
+// account-wide Supabase token (it can open every project, prod included).
+// Staging migrations use SUPABASE_DB_URL, which only reaches the staging DB.
+export function assertNoProdAccess() {
+  const forbidden = ["SUPABASE_PROD_PROJECT_REF", "SUPABASE_ACCESS_TOKEN", "CONFIRM_PRODUCTION_DEPLOY", "CONFIRM_PRODUCTION_MIGRATION"];
+  const present = forbidden.filter((n) => process.env[n]);
+  if (present.length) {
+    fail(`Staging must not have ${present.join(", ")} in its environment (production-only). Remove it.`);
   }
+}
+
+// SUPABASE_DB_URL must point at THIS target's project (pooler user
+// "postgres.<ref>" or direct host "db.<ref>.supabase.co") and never at a local DB.
+export function assertDbUrl(targetName) {
+  const ref = process.env.SUPABASE_PROJECT_REF;
+  let u;
+  try {
+    u = new URL(process.env.SUPABASE_DB_URL);
+  } catch {
+    fail("SUPABASE_DB_URL is not a valid postgresql:// URL.");
+  }
+  if (!/^postgres(ql)?:$/.test(u.protocol)) fail("SUPABASE_DB_URL must start with postgresql://");
+  if (["localhost", "127.0.0.1", "host.docker.internal"].includes(u.hostname)) {
+    fail(`${targetName} cannot use a local database URL.`);
+  }
+  const matches = decodeURIComponent(u.username) === `postgres.${ref}` || u.hostname === `db.${ref}.supabase.co`;
+  if (!matches) fail(`SUPABASE_DB_URL does not belong to project ${ref}. Refusing.`);
 }
 
 export function requireProdConfirmation(targetName, flag) {
