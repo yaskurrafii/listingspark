@@ -51,6 +51,28 @@ describe("Gemini adapter (fake client)", () => {
     );
   });
 
+  it("maps depleted prepayment credits (HTTP 402) to not-configured, not busy", async () => {
+    const message =
+      "Your prepayment credits are depleted. Please go to AI Studio ... billing ...";
+    const err = new ApiError({
+      status: 402,
+      message: JSON.stringify({ error: { code: 402, message, status: "RESOURCE_EXHAUSTED" } }),
+    });
+    const ai = createGeminiAI({ apiKey: "fake", client: clientThatThrows(err) });
+    await expect(ai.generate(input)).rejects.toMatchObject({
+      code: "ai_not_configured",
+      message: MESSAGES.aiNotConfigured,
+    });
+    // Same text without a status code (e.g. a plain Error) is still not "busy".
+    expect(mapGeminiError(new Error(`RESOURCE_EXHAUSTED: ${message}`)).code).toBe("ai_not_configured");
+    // An ordinary rate limit also mentions billing ("check your plan and billing details") and must stay "busy".
+    const rateLimit = new ApiError({
+      status: 429,
+      message: "You exceeded your current quota, please check your plan and billing details. RESOURCE_EXHAUSTED",
+    });
+    expect(mapGeminiError(rateLimit).code).toBe("ai_busy");
+  });
+
   it("parses JSON output and sends the model + JSON schema config", async () => {
     let seen: { model: string; config?: Record<string, unknown> } | undefined;
     const client: GenAIClient = {

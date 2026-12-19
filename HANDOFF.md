@@ -14,8 +14,9 @@ Selesai:
 - Pro ($9/bulan lewat Lemon Squeezy, mode TEST). Saat pembayaran masuk, server memeriksa tanda tangan rahasia (X-Signature). Kalau cocok, user jadi Pro. Kalau langganan berakhir (expired), user kembali ke Free.
 - Hasil AI selalu dirapikan di server: judul paling panjang 140 huruf, tepat 13 tag, tiap tag paling panjang 20 huruf.
 - Kalau Gemini sibuk (error 429 sementara), user melihat "Our AI is busy, try again in a few minutes." Kalau kuota harian Gemini habis untuk semua user, user melihat pesan terpisah "out of AI capacity for today, come back after 00:00 UTC" (sesuai desain).
+- Kalau kredit/billing Gemini habis (HTTP 402, "prepayment credits are depleted", seperti key pemilik sekarang), user melihat "Our AI isn't set up yet. Please try again later." dan bukan "AI busy", karena menunggu tidak akan memperbaikinya. Pemilik perlu isi kredit di AI Studio.
 - Field baru "Material" (opsional) sesuai desain, ikut dikirim ke AI.
-- 43 tes otomatis lulus. `npm run build` lulus.
+- 44 tes otomatis lulus. `npm run build` lulus.
 - Preview lokal sedang jalan di http://localhost:3000 (tanpa kunci API).
 
 Belum:
@@ -74,7 +75,7 @@ Teknis:
   - `supabase/migrations/*.sql`, `tests/*.test.ts` + `tests/fakes/*`.
 - Cara jalan: `npm install`, buat `.env` berisi env var di atas, `npm run dev` → http://localhost:3000.
 - Preview tanpa kunci (`npm run dev`): /, /pricing, /login, /terms, /privacy tampil (dicek: semua 200 dan dicek di browser). Bisa: lihat form, contoh hasil, salin contoh, lihat harga dan halaman legal; menekan "Write my listing" memunculkan kotak login dan catatan tetap tersimpan setelah reload. Tidak bisa: login, generate sungguhan, checkout (butuh kunci).
-- Cara tes: `npm test` (43 tes, tanpa kunci asli), `npm run lint` (tsc), `npm run build`.
+- Cara tes: `npm test` (44 tes, tanpa kunci asli), `npm run lint` (tsc), `npm run build`.
 - Cek build Cloudflare tanpa wrangler: `npx opennextjs-cloudflare build --skipWranglerConfigCheck`.
 
 Next: QA
