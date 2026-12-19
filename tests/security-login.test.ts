@@ -6,6 +6,8 @@ import {
   clientIp,
   isCloudflareWorkers,
   limitEmailKey,
+  normalizeIp,
+  resetSharedIpWarning,
   hmacHex,
   requestMagicLink,
   type MagicLinkDeps,
@@ -27,7 +29,7 @@ const input = (over: Partial<MagicLinkInput> = {}): MagicLinkInput => ({
 
 function deps(over: Partial<MagicLinkDeps> = {}) {
   const sendOtp = vi.fn(async (_email: string, _redirectTo: string) => ({ error: null }));
-  const limiter = vi.fn(async (_emailHash: string, _ipHash: string, _sharedIp: boolean) => "ok" as const);
+  const limiter = vi.fn(async (_emailHash: string, _ipHash: string | null, _sharedIp: boolean) => "ok" as const);
   return {
     sendOtp,
     limiter,
@@ -181,6 +183,62 @@ describe("clientIp (audit v2 B4)", () => {
 
   it("is not Cloudflare under Node", () => {
     expect(isCloudflareWorkers()).toBe(false);
+  });
+
+  it("gives one key per address however it is written (audit v3 C2)", () => {
+    const src = { onCloudflare: false, trustedHeader: "x-real-ip" };
+    expect(clientIp(new Headers({ "x-real-ip": "::FFFF:7.7.7.1" }), src)).toBe("7.7.7.1");
+    expect(normalizeIp("007.07.7.01")).toBe("7.7.7.1");
+    expect(normalizeIp("2001:DB8::1")).toBe("2001:db8::1");
+    expect(normalizeIp("::ffff:abcd")).toBe("::ffff:abcd");
+  });
+});
+
+describe("shared unknown-IP bucket (audit v3 C1)", () => {
+  afterEach(() => resetSharedIpWarning());
+
+  it("a full shared bucket falls back to the per-email limit instead of rejecting", async () => {
+    const log = vi.fn();
+    const limiter = vi.fn(async (_e: string, ipHash: string | null, _s: boolean) => (ipHash ? "ip" : "ok") as "ip" | "ok");
+    const { d, sendOtp } = deps({ limiter, log });
+    expect((await requestMagicLink(input({ ip: null }), d)).status).toBe("sent");
+    expect(sendOtp).toHaveBeenCalledOnce();
+    expect(limiter).toHaveBeenCalledTimes(2);
+    expect(limiter.mock.calls[1][1]).toBeNull();
+    expect(log.mock.calls.some(([m]) => String(m).includes("shared login bucket is full"))).toBe(true);
+  });
+
+  it("the fallback still applies the per-email limit", async () => {
+    const limiter = vi.fn(async (_e: string, ipHash: string | null, _s: boolean) => (ipHash ? "ip" : "email") as "ip" | "email");
+    const { d, sendOtp } = deps({ limiter });
+    expect(await requestMagicLink(input({ ip: null }), d)).toEqual({ status: "error", message: LOGIN_MESSAGES.tooMany });
+    expect(sendOtp).not.toHaveBeenCalled();
+  });
+
+  it("a known IP over its own limit is still blocked (Cloudflare path unchanged)", async () => {
+    const limiter = vi.fn(async (_e: string, _ip: string | null, _s: boolean) => "ip" as const);
+    const { d, sendOtp } = deps({ limiter });
+    expect(await requestMagicLink(input({ ip: "1.1.1.1" }), d)).toEqual({ status: "error", message: LOGIN_MESSAGES.tooMany });
+    expect(limiter).toHaveBeenCalledOnce();
+    expect(sendOtp).not.toHaveBeenCalled();
+  });
+
+  it("with Turnstile on, a failed check stops shared-mode requests before the limiter", async () => {
+    const { d, sendOtp, limiter } = deps({ verifyCaptcha: async () => false });
+    expect(await requestMagicLink(input({ ip: null }), d)).toEqual({ status: "error", message: LOGIN_MESSAGES.captcha });
+    expect(limiter).not.toHaveBeenCalled();
+    expect(sendOtp).not.toHaveBeenCalled();
+  });
+
+  it("warns once per process when the client IP is unknown, never when it is known", async () => {
+    const log = vi.fn();
+    const { d } = deps({ log });
+    await requestMagicLink(input(), d);
+    expect(log).not.toHaveBeenCalled();
+    await requestMagicLink(input({ ip: null }), d);
+    await requestMagicLink(input({ ip: null }), d);
+    const warnings = log.mock.calls.filter(([m]) => String(m).includes("TRUSTED_PROXY_IP_HEADER is unset"));
+    expect(warnings).toHaveLength(1);
   });
 });
 

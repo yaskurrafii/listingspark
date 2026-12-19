@@ -33,12 +33,13 @@ export type MagicLinkDeps = {
     | null;
   /** Keyed hash (HMAC) so raw emails / IPs are never stored. */
   hash: (value: string) => Promise<string>;
-  /** Null = no limiter available (logged by the caller). Throwing = fail open with a log. */
   /**
-   * `sharedIp` = the client IP is unknown (no trusted source), so ipHash is one bucket
-   * shared by every such request and the caller should use SHARED_IP_LIMIT for it.
+   * Null = no limiter available (logged by the caller). Throwing = fail open with a log.
+   * ipHash null = count the email only. `sharedIp` = the client IP is unknown (no trusted
+   * source), so ipHash is one bucket shared by every such request and the caller should
+   * use SHARED_IP_LIMIT for it.
    */
-  limiter: ((emailHash: string, ipHash: string, sharedIp: boolean) => Promise<LimitOutcome>) | null;
+  limiter: ((emailHash: string, ipHash: string | null, sharedIp: boolean) => Promise<LimitOutcome>) | null;
   /** Null = CAPTCHA off. Otherwise must return true for the request to continue. */
   verifyCaptcha: ((token: string | null, ip: string | null) => Promise<boolean>) | null;
   log?: (message: string) => void;
@@ -51,6 +52,22 @@ export function normalizeEmail(raw: string): string {
 /** Per-hour cap for the shared bucket used when the client IP is unknown. */
 export const SHARED_IP_LIMIT = 60;
 const SHARED_IP_KEY = "ip:shared";
+
+let sharedIpWarned = false;
+
+/** Logs once per server process that the client IP is unknown, so a missing proxy setting is noticed. */
+export function warnSharedIpOnce(log: ((message: string) => void) | undefined): void {
+  if (sharedIpWarned || !log) return;
+  sharedIpWarned = true;
+  log(
+    "client IP unknown (not on Cloudflare and TRUSTED_PROXY_IP_HEADER is unset): login uses a shared IP bucket plus the per-email limit",
+  );
+}
+
+/** Test helper. */
+export function resetSharedIpWarning(): void {
+  sharedIpWarned = false;
+}
 const GMAIL_DOMAINS = new Set(["gmail.com", "googlemail.com"]);
 
 /**
@@ -88,8 +105,17 @@ export async function requestMagicLink(input: MagicLinkInput, deps: MagicLinkDep
     try {
       const emailHash = await deps.hash(`email:${limitEmailKey(email)}`);
       const sharedIp = !input.ip;
+      if (sharedIp) warnSharedIpOnce(deps.log);
       const ipHash = await deps.hash(input.ip ? `ip:${input.ip}` : SHARED_IP_KEY);
-      const outcome = await deps.limiter(emailHash, ipHash, sharedIp);
+      let outcome = await deps.limiter(emailHash, ipHash, sharedIp);
+      if (outcome === "ip" && sharedIp) {
+        // The shared bucket is only an alarm, never a lockout: one person filling it with
+        // 60 different addresses must not stop everyone else from signing in. Fall back to
+        // the per-address limit (the blocked call above stored nothing, so count it now).
+        // Turnstile, when its keys are set, has already been checked for every request.
+        deps.log?.("shared login bucket is full (client IP unknown): using the per-email limit only");
+        outcome = await deps.limiter(emailHash, null, sharedIp);
+      }
       if (outcome !== "ok") return { status: "error", message: LOGIN_MESSAGES.tooMany };
     } catch (err) {
       // Fail open: Supabase Auth still applies its own project-wide email limit.
@@ -138,7 +164,16 @@ export function clientIp(headers: Headers, source: IpSource): string | null {
     value = source.trustedHeader === "x-forwarded-for" ? raw?.split(",").at(-1) : raw;
   }
   const ip = value?.trim();
-  return ip && IP_SHAPE.test(ip) ? ip : null;
+  return ip && IP_SHAPE.test(ip) ? normalizeIp(ip) : null;
+}
+
+/** One spelling per address: "::FFFF:7.7.7.1", "07.7.7.1" and "7.7.7.1" give the same key. */
+export function normalizeIp(ip: string): string {
+  let v = ip.toLowerCase();
+  if (v.startsWith("::ffff:") && v.includes(".")) v = v.slice(7);
+  const quad = v.split(".");
+  if (quad.length === 4 && quad.every((p) => /^\d{1,3}$/.test(p))) return quad.map((p) => String(Number(p))).join(".");
+  return v;
 }
 
 /** HMAC-SHA256 (hex) with Web Crypto, so it runs on Node and Cloudflare Workers. */
